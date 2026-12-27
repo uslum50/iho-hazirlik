@@ -1,0 +1,60 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>İHO Hazırlık</title>
+<style>body{font:17px system-ui,sans-serif;margin:0;background:#f4f7f6;color:#123}main{max-width:620px;margin:auto;padding:16px}h1{color:#0b6b5c;font-size:22px}button,input{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:10px;border:1px solid #bcd}button{background:#0b6b5c;color:#fff}button.o{background:#fff;color:#123;text-align:left}button.s{background:#d5efe8;border:2px solid #0b6b5c}.c{background:#fff;border-radius:12px;padding:14px;margin:10px 0}input[type=checkbox]{width:auto}p{white-space:pre-line}</style></head>
+<body><main><h1>İHO Hazırlık</h1><div id="app">Yükleniyor...</div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://ofgqluqeuymxgqvdjdrt.supabase.co','sb_publishable_0S39myYU8ZMWUtKm5VaRrA_ezL8WHCG');
+const app=document.getElementById('app');let kid,timer;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const $=id=>document.getElementById(id);
+function show(h){clearInterval(timer);app.innerHTML=h;scrollTo(0,0)}
+function btn(t,f,cls){const b=document.createElement('button');b.textContent=t;b.className=cls||'';b.onclick=f;app.append(b);return b}
+async function q(p){const{data,error}=await p;if(error){alert(error.message);throw error}return data}
+
+function login(){show('<div class=c><b>Veli girişi</b><input id=e type=email placeholder=E-posta><input id=p type=password placeholder="Şifre (en az 8 karakter)"><label><input id=k type=checkbox> Veli olarak, çocuğumun takma adının ve test sonuçlarının saklanmasını onaylıyorum (yeni kayıt için).</label></div>');
+ btn('Giriş yap',async()=>{await q(db.auth.signInWithPassword({email:$('e').value,password:$('p').value}));home()});
+ btn('Kayıt ol',async()=>{if(!$('k').checked)return alert('Veli onayı gerekli');if($('p').value.length<8)return alert('Şifre en az 8 karakter olmalı');
+  await q(db.auth.signUp({email:$('e').value,password:$('p').value,options:{emailRedirectTo:location.origin,data:{consent:true}}}));alert('E-postanıza gelen bağlantıyı onaylayın, sonra giriş yapın.')},'o')}
+
+async function home(){const{data:{user}}=await db.auth.getUser();if(!user)return login();
+ if(!(await q(db.from('parents').select('id'))).length){if(!user.user_metadata.consent&&!confirm('Çocuğunuzun verilerinin saklanmasını onaylıyor musunuz?'))return login();await q(db.from('parents').insert({id:user.id}))}
+ const kids=await q(db.from('students').select('*').order('created_at'));const admin=await q(db.rpc('is_admin'));
+ show('<b>Öğrenci seçin</b>');kids.forEach(k=>btn(k.nickname,()=>{kid=k;tests()}));
+ app.insertAdjacentHTML('beforeend','<input id=n maxlength=30 placeholder="Yeni öğrenci takma adı">');
+ btn('Öğrenci ekle',async()=>{const n=$('n').value.trim();if(n){await q(db.from('students').insert({nickname:n}));home()}},'o');
+ if(admin)btn('Yönetim',manage,'o');btn('Çıkış',async()=>{await db.auth.signOut();login()},'o')}
+
+async function tests(){const t=await q(db.from('tests').select('*').eq('status','published').order('title'));
+ show('<b>'+esc(kid.nickname)+' için testler</b>'+(t.length?'':'<p>Henüz yayınlanmış test yok.</p>'));
+ t.forEach(x=>btn((x.kind=='mock'?'⏱ ':'')+x.title,()=>run(x),'o'));btn('Gelişim raporu',report);btn('Geri',home,'o')}
+
+async function run(t){const rows=await q(db.from('test_questions').select('position,questions(*)').eq('test_id',t.id).order('position'));
+ const ans={};let i=0,sent=false;const end=t.duration_minutes?Date.now()+t.duration_minutes*60000:0;
+ async function send(){if(sent)return;sent=true;clearInterval(timer);const{data,error}=await db.rpc('submit_attempt',{p_student:kid.id,p_test:t.id,p_answers:ans});if(error){sent=false;return alert('Gönderilemedi: '+error.message)}result(data)}
+ function draw(){const x=rows[i].questions;
+  show('<small>'+(i+1)+' / '+rows.length+' <span id=tm></span></small><div class=c><p>'+esc(x.question_text)+'</p>'+(x.image_url?'<img style=max-width:100% src="'+esc(x.image_url)+'">':'')+'</div>');
+  ['A','B','C','D'].forEach(L=>btn(L+') '+x['option_'+L.toLowerCase()],()=>{ans[x.id]=L;draw()},ans[x.id]==L?'o s':'o'));
+  if(i<rows.length-1)btn('Sonraki',()=>{i++;draw()});if(i>0)btn('Önceki',()=>{i--;draw()},'o');
+  btn('Testi bitir',()=>{if(confirm((rows.length-Object.keys(ans).length)+' boş soru var. Bitirilsin mi?'))send()},'o');btn('Vazgeç',tests,'o');
+  if(end){const tick=()=>{const s=Math.max(0,Math.round((end-Date.now())/1000));$('tm').textContent='· Kalan '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');if(!s)send()};timer=setInterval(tick,1000);tick()}}
+ draw()}
+
+async function result(id){const r=await q(db.from('attempt_answers').select('*,questions(*)').eq('attempt_id',id));const ok=r.filter(x=>x.is_correct).length;
+ const opt=(x,L)=>esc(x.questions['option_'+L.toLowerCase()]);
+ show('<div class=c><b>'+ok+' doğru / '+r.length+' soru</b></div>'+r.map(x=>'<div class=c>'+(x.is_correct?'✅ ':'❌ ')+esc(x.questions.question_text)+'<p>Senin cevabın: '+(x.selected_option?opt(x,x.selected_option):'Boş')+(x.is_correct?'':'\nDoğru cevap: '+opt(x,x.correct_option))+'</p></div>').join(''));btn('Testlere dön',tests)}
+
+async function report(){const r=await q(db.from('attempt_answers').select('is_correct,attempts!inner(student_id),questions(subject_code,topic_name)').eq('attempts.student_id',kid.id));
+ const m={};r.forEach(x=>{const k=x.questions.subject_code+' · '+x.questions.topic_name;m[k]??=[0,0];m[k][1]++;if(x.is_correct)m[k][0]++});
+ show('<b>Konu durumu (önce eksikler)</b>'+(Object.entries(m).sort((a,b)=>a[1][0]/a[1][1]-b[1][0]/b[1][1]).map(([k,[d,n]])=>'<div class=c>'+esc(k)+'<p>%'+Math.round(d/n*100)+' ('+d+'/'+n+')</p><progress max='+n+' value='+d+'></progress></div>').join('')||'<p>Henüz çözülen test yok.</p>'));btn('Geri',tests,'o')}
+
+async function manage(){const t=await q(db.rpc('admin_tests'));show('<b>Yönetim</b><p>Soru paketi (JSON) yükle:</p><input id=f type=file accept=.json>');
+ btn('Paketi içe aktar',async()=>{const f=$('f').files[0];if(!f)return;const n=await q(db.rpc('admin_import',{p:JSON.parse(await f.text())}));alert(n+' soru eklendi');manage()});
+ btn('Yayındaki sorulardan deneme oluştur',async()=>{alert(await q(db.rpc('admin_make_mock'))+' soruluk deneme yayınlandı');manage()},'o');
+ t.forEach(x=>btn((x.status=='published'?'✅ ':'📝 ')+x.title,()=>preview(x),'o'));btn('Geri',home,'o')}
+
+async function preview(t){const r=await q(db.rpc('admin_preview',{p_test:t.id}));
+ show('<b>'+esc(t.title)+'</b>'+r.map((x,i)=>'<div class=c><p>'+(i+1)+'. '+esc(x.question_text)+'\nA) '+esc(x.a)+'\nB) '+esc(x.b)+'\nC) '+esc(x.c)+'\nD) '+esc(x.d)+'\nAnahtar: '+esc(x.correct)+'</p></div>').join(''));
+ if(t.status!='published')btn('Onayla ve yayınla',async()=>{await q(db.rpc('admin_publish',{p_test:t.id}));manage()});btn('Geri',manage,'o')}
+
+home();
+</script></body></html>
