@@ -11,22 +11,21 @@ function show(h){clearInterval(timer);app.innerHTML=h;scrollTo(0,0)}
 function btn(t,f,cls){const b=document.createElement('button');b.textContent=t;b.className=cls||'';b.onclick=f;app.append(b);return b}
 async function q(p){const{data,error}=await p;if(error){alert(error.message);throw error}return data}
 
-function login(){show('<div class=c><b>Veli girişi</b><input id=e type=email placeholder=E-posta><input id=p type=password placeholder="Şifre (en az 8 karakter)"><label><input id=k type=checkbox> Veli olarak, çocuğumun takma adının ve test sonuçlarının saklanmasını onaylıyorum (yeni kayıt için).</label></div>');
+function login(){show('<div class=c><b>Öğrenci girişi</b><input id=e type=email placeholder="E-posta (veli e-postası olabilir)"><input id=p type=password placeholder="Şifre (en az 8 karakter)"><input id=n maxlength=30 placeholder="Adın (yalnızca ilk kayıtta)"><label><input id=k type=checkbox> Velim, adımın ve test sonuçlarımın saklanmasına izin veriyor (ilk kayıtta).</label></div>');
  btn('Giriş yap',async()=>{await q(db.auth.signInWithPassword({email:$('e').value,password:$('p').value}));home()});
- btn('Kayıt ol',async()=>{if(!$('k').checked)return alert('Veli onayı gerekli');if($('p').value.length<8)return alert('Şifre en az 8 karakter olmalı');
-  await q(db.auth.signUp({email:$('e').value,password:$('p').value,options:{emailRedirectTo:location.origin,data:{consent:true}}}));alert('E-postanıza gelen bağlantıyı onaylayın, sonra giriş yapın.')},'o')}
+ btn('İlk kez kayıt ol',async()=>{const name=$('n').value.trim();if(!name)return alert('Adını yaz');if(!$('k').checked)return alert('Veli izni gerekli');if($('p').value.length<8)return alert('Şifre en az 8 karakter olmalı');
+  const d=await q(db.auth.signUp({email:$('e').value,password:$('p').value,options:{emailRedirectTo:location.origin,data:{consent:true,name}}}));if(d.session)return home();alert('E-postana gelen bağlantıyı onayla, sonra giriş yap.')},'o')}
 
 async function home(){const{data:{user}}=await db.auth.getUser();if(!user)return login();
- if(!(await q(db.from('parents').select('id'))).length){if(!user.user_metadata.consent&&!confirm('Çocuğunuzun verilerinin saklanmasını onaylıyor musunuz?'))return login();await q(db.from('parents').insert({id:user.id}))}
- const kids=await q(db.from('students').select('*').order('created_at'));const admin=await q(db.rpc('is_admin'));
- show('<b>Öğrenci seçin</b>');kids.forEach(k=>btn(k.nickname,()=>{kid=k;tests()}));
- app.insertAdjacentHTML('beforeend','<input id=n maxlength=30 placeholder="Yeni öğrenci takma adı">');
- btn('Öğrenci ekle',async()=>{const n=$('n').value.trim();if(n){await q(db.from('students').insert({nickname:n}));home()}},'o');
- if(admin)btn('Yönetim',manage,'o');btn('Çıkış',async()=>{await db.auth.signOut();login()},'o')}
+ if(!(await q(db.from('parents').select('id'))).length){if(!user.user_metadata.consent&&!confirm('Velin, verilerinin saklanmasına izin veriyor mu?'))return login();await q(db.from('parents').insert({id:user.id}))}
+ let kids=await q(db.from('students').select('*').order('created_at'));
+ if(!kids.length)kids=await q(db.from('students').insert({nickname:user.user_metadata.name||'Öğrenci'}).select());
+ kid=kids[0];tests()}
 
-async function tests(){const t=await q(db.from('tests').select('*').eq('status','published').order('title'));
- show('<b>'+esc(kid.nickname)+' için testler</b>'+(t.length?'':'<p>Henüz yayınlanmış test yok.</p>'));
- t.forEach(x=>btn((x.kind=='mock'?'⏱ ':'')+x.title,()=>run(x),'o'));btn('Gelişim raporu',report);btn('Geri',home,'o')}
+async function tests(){const t=await q(db.from('tests').select('*').eq('status','published').order('title'));const admin=await q(db.rpc('is_admin'));
+ show('<b>Merhaba '+esc(kid.nickname)+'</b>'+(t.length?'':'<p>Henüz yayınlanmış test yok.</p>'));
+ [['mock','Denemeler'],['topic','Konu testleri']].forEach(([kind,label])=>{const l=t.filter(x=>x.kind==kind);if(l.length){app.insertAdjacentHTML('beforeend','<p><b>'+label+'</b></p>');l.forEach(x=>btn(x.title,()=>run(x),'o'))}});
+ btn('Gelişimim',report);if(admin)btn('Yönetim',manage,'o');btn('Çıkış',async()=>{await db.auth.signOut();login()},'o')}
 
 async function run(t){const rows=await q(db.from('test_questions').select('position,questions(*)').eq('test_id',t.id).order('position'));
  const ans={};let i=0,sent=false;const end=t.duration_minutes?Date.now()+t.duration_minutes*60000:0;
@@ -50,7 +49,7 @@ async function report(){const r=await q(db.from('attempt_answers').select('is_co
 async function manage(){const t=await q(db.rpc('admin_tests'));show('<b>Yönetim</b><p>Soru paketi (JSON) yükle:</p><input id=f type=file accept=.json>');
  btn('Paketi içe aktar',async()=>{const f=$('f').files[0];if(!f)return;const n=await q(db.rpc('admin_import',{p:JSON.parse(await f.text())}));alert(n+' soru eklendi');manage()});
  btn('Yayındaki sorulardan deneme oluştur',async()=>{alert(await q(db.rpc('admin_make_mock'))+' soruluk deneme yayınlandı');manage()},'o');
- t.forEach(x=>btn((x.status=='published'?'✅ ':'📝 ')+x.title,()=>preview(x),'o'));btn('Geri',home,'o')}
+ t.forEach(x=>btn((x.status=='published'?'✅ ':'📝 ')+x.title,()=>preview(x),'o'));btn('Geri',tests,'o')}
 
 async function preview(t){const r=await q(db.rpc('admin_preview',{p_test:t.id}));
  show('<b>'+esc(t.title)+'</b>'+r.map((x,i)=>'<div class=c><p>'+(i+1)+'. '+esc(x.question_text)+'\nA) '+esc(x.a)+'\nB) '+esc(x.b)+'\nC) '+esc(x.c)+'\nD) '+esc(x.d)+'\nAnahtar: '+esc(x.correct)+'</p></div>').join(''));
