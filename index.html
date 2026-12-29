@@ -1,14 +1,19 @@
-<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>İHO Hazırlık</title>
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0b6b5c"><link rel="icon" href="icon-192.png"><title>İHO Hazırlık</title>
 <style>body{font:17px system-ui,sans-serif;margin:0;background:#f4f7f6;color:#123}main{max-width:620px;margin:auto;padding:16px}h1{color:#0b6b5c;font-size:22px}button,input{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:10px;border:1px solid #bcd}button{background:#0b6b5c;color:#fff}button.o{background:#fff;color:#123;text-align:left}button.s{background:#d5efe8;border:2px solid #0b6b5c}.c{background:#fff;border-radius:12px;padding:14px;margin:10px 0}input[type=checkbox]{width:auto}p{white-space:pre-line}</style></head>
 <body><main><h1>İHO Hazırlık</h1><div id="app">Yükleniyor...</div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const db=supabase.createClient('https://ofgqluqeuymxgqvdjdrt.supabase.co','sb_publishable_0S39myYU8ZMWUtKm5VaRrA_ezL8WHCG');
-const app=document.getElementById('app');let kid,timer;
+const app=document.getElementById('app');let kid,timer,back;
+const BACK=['Önceki','Geri','Derslere dön','Testlere dön','Vazgeç'];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const $=id=>document.getElementById(id);
-function show(h){clearInterval(timer);app.innerHTML=h;scrollTo(0,0)}
-function btn(t,f,cls){const b=document.createElement('button');b.textContent=t;b.className=cls||'';b.onclick=f;app.append(b);return b}
+function show(h){back=null;clearInterval(timer);app.innerHTML=h;scrollTo(0,0)}
+function btn(t,f,cls){const b=document.createElement('button');b.textContent=t;b.className=cls||'';b.onclick=f;if(BACK.includes(t)&&!back)back={t,f};app.append(b);return b}
+// telefonun geri tuşu uygulama içinde bir adım geri gider
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!BACK.includes(b.textContent))history.pushState(1,'')});
+addEventListener('popstate',()=>{if(!back)return history.back();if(back.t=='Vazgeç'&&!confirm('Testten çıkılsın mı?'))return history.pushState(1,'');const f=back.f;back=null;f()});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 async function q(p){const{data,error}=await p;if(error){alert(error.message);throw error}return data}
 
 function login(){show('<div class=c><b>Öğrenci girişi</b><input id=e type=email placeholder="E-posta (veli e-postası olabilir)"><input id=p type=password placeholder="Şifre (en az 8 karakter)"><input id=n maxlength=30 placeholder="Adın (yalnızca ilk kayıtta)"><label><input id=k type=checkbox> Velim, adımın ve test sonuçlarımın saklanmasına izin veriyor (ilk kayıtta).</label></div>');
@@ -25,7 +30,7 @@ async function home(){const{data:{user}}=await db.auth.getUser();if(!user)return
 const DERS={TR:'Türkçe',MAT:'Matematik',FEN:'Fen Bilimleri',SOS:'Sosyal Bilgiler',DKAB:'Din Kültürü',ING:'İngilizce'};let folder;
 async function choose(){const{data:{user}}=await db.auth.getUser();const cur=user.user_metadata.subjects||[];
  show('<div class=c><b>Hangi derslere çalışıyorsun?</b>'+Object.entries(DERS).map(([c,n])=>'<p><label><input type=checkbox value='+c+(cur.includes(c)?' checked':'')+'> '+n+'</label></p>').join('')+'</div>');
- btn('Kaydet',async()=>{const l=[...app.querySelectorAll('input:checked')].map(x=>x.value);if(!l.length)return alert('En az bir ders seç');await q(db.auth.updateUser({data:{subjects:l}}));folder=null;tests()})}
+ btn('Kaydet',async()=>{const l=[...app.querySelectorAll('input:checked')].map(x=>x.value);if(!l.length)return alert('En az bir ders seç');await q(db.auth.updateUser({data:{subjects:l}}));folder=null;tests()});if(cur.length)btn('Geri',tests,'o')}
 
 async function tests(){const{data:{user}}=await db.auth.getUser();const mine=user.user_metadata.subjects;if(!mine)return choose();
  const t=await q(db.from('tests').select('*').eq('status','published').order('week_no'));
