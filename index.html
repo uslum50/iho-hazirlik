@@ -33,14 +33,14 @@ async function choose(){const{data:{user}}=await db.auth.getUser();const cur=use
  btn('Kaydet',async()=>{const l=[...app.querySelectorAll('input:checked')].map(x=>x.value);if(!l.length)return alert('En az bir ders seç');await q(db.auth.updateUser({data:{subjects:l}}));folder=null;tests()});if(cur.length)btn('Geri',tests,'o')}
 
 async function tests(){const{data:{user}}=await db.auth.getUser();const mine=user.user_metadata.subjects;if(!mine)return choose();
- const t=await q(db.from('tests').select('*').eq('status','published').order('week_no'));
+ const t=await q(db.from('tests').select('*').eq('status','published').order('week_no').order('title'));
  const done={};(await q(db.from('attempts').select('test_id,correct_count,total_count').eq('student_id',kid.id).order('submitted_at'))).forEach(a=>done[a.test_id]=a);
  const item=x=>{const a=done[x.id];btn((a?'✅ ':'📘 ')+x.title+(a?' ('+a.correct_count+'/'+a.total_count+')':''),()=>run(x),'o')};
  if(folder){const l=t.filter(x=>folder=='mock'?x.kind=='mock':x.subject_code==folder);show('<b>📂 '+(folder=='mock'?'Denemeler':DERS[folder])+'</b>'+(l.length?'':'<p>Henüz yayınlanmış test yok.</p>'));l.forEach(item);return btn('Derslere dön',()=>{folder=null;tests()})}
  const admin=await q(db.rpc('is_admin'));show('<b>Merhaba '+esc(kid.nickname)+'</b><p>Derslerim</p>');
- mine.forEach(c=>{const l=t.filter(x=>x.subject_code==c);btn('📂 '+DERS[c]+' ('+l.filter(x=>done[x.id]).length+'/'+l.length+' hafta)',()=>{folder=c;tests()},'o')});
+ mine.forEach(c=>{const l=t.filter(x=>x.subject_code==c);btn('📂 '+DERS[c]+' ('+l.filter(x=>done[x.id]).length+'/'+l.length+' test)',()=>{folder=c;tests()},'o')});
  btn('📂 Denemeler ('+t.filter(x=>x.kind=='mock').length+')',()=>{folder='mock';tests()},'o');
- btn('Gelişimim',report);btn('Derslerimi değiştir',choose,'o');if(admin)btn('Yönetim',manage,'o');btn('Çıkış',async()=>{await db.auth.signOut();folder=null;login()},'o')}
+ btn('Gelişimim',()=>report());btn('Derslerimi değiştir',choose,'o');if(admin)btn('Yönetim',manage,'o');btn('Çıkış',async()=>{await db.auth.signOut();folder=null;login()},'o')}
 
 async function run(t){const rows=await q(db.from('test_questions').select('position,questions(*)').eq('test_id',t.id).order('position'));
  const ans={};let i=0,sent=false;const end=t.duration_minutes?Date.now()+t.duration_minutes*60000:0;
@@ -57,13 +57,15 @@ async function result(id){const r=await q(db.from('attempt_answers').select('*,q
  const opt=(x,L)=>esc(x.questions['option_'+L.toLowerCase()]);
  show('<div class=c><b>'+ok+' doğru / '+r.length+' soru</b></div>'+r.map(x=>'<div class=c>'+(x.is_correct?'✅ ':'❌ ')+esc(x.questions.question_text)+'<p>Senin cevabın: '+(x.selected_option?opt(x,x.selected_option):'Boş')+(x.is_correct?'':'\nDoğru cevap: '+opt(x,x.correct_option))+'</p></div>').join(''));btn('Testlere dön',tests)}
 
-async function report(){const r=await q(db.from('attempt_answers').select('is_correct,attempts!inner(student_id),questions(subject_code,topic_name)').eq('attempts.student_id',kid.id));
- const m={};r.forEach(x=>{const k=x.questions.subject_code+' · '+x.questions.topic_name;m[k]??=[0,0];m[k][1]++;if(x.is_correct)m[k][0]++});
- show('<b>Konu durumu (önce eksikler)</b>'+(Object.entries(m).sort((a,b)=>a[1][0]/a[1][1]-b[1][0]/b[1][1]).map(([k,[d,n]])=>'<div class=c>'+esc(k)+'<p>%'+Math.round(d/n*100)+' ('+d+'/'+n+')</p><progress max='+n+' value='+d+'></progress></div>').join('')||'<p>Henüz çözülen test yok.</p>'));btn('Geri',tests,'o')}
+async function report(sec){const r=await q(db.from('attempt_answers').select('is_correct,attempts!inner(student_id),questions(subject_code,topic_name)').eq('attempts.student_id',kid.id));
+ const m={};r.forEach(x=>{const c=x.questions.subject_code,k=x.questions.topic_name;m[c]??={};m[c][k]??=[0,0];m[c][k][1]++;if(x.is_correct)m[c][k][0]++});
+ const sum=c=>Object.values(m[c]).reduce((a,[d,n])=>[a[0]+d,a[1]+n],[0,0]),pct=([d,n])=>'%'+Math.round(d/n*100);
+ if(!sec){show('<b>Gelişimim</b>'+(r.length?'':'<p>Henüz çözülen test yok.</p>'));Object.keys(DERS).filter(c=>m[c]).forEach(c=>btn('📂 '+DERS[c]+' · '+pct(sum(c)),()=>report(c),'o'));return btn('Geri',tests,'o')}
+ show('<b>📂 '+DERS[sec]+' · önce eksikler</b>'+Object.entries(m[sec]).sort((a,b)=>a[1][0]/a[1][1]-b[1][0]/b[1][1]).map(([k,v])=>'<div class=c>'+esc(k)+'<p>'+pct(v)+' ('+v[0]+'/'+v[1]+')</p><progress max='+v[1]+' value='+v[0]+'></progress></div>').join(''));btn('Geri',()=>report(),'o')}
 
 async function manage(){const t=await q(db.rpc('admin_tests'));show('<b>Yönetim</b><p>Soru paketi (JSON) yükle:</p><input id=f type=file accept=.json>');
- btn('Paketi içe aktar',async()=>{const f=$('f').files[0];if(!f)return;const n=await q(db.rpc('admin_import',{p:JSON.parse(await f.text())}));alert(n+' soru eklendi');manage()});
- t.sort((a,b)=>String(a.subject_code).localeCompare(String(b.subject_code))||a.week_no-b.week_no);t.forEach(x=>btn((x.status=='published'?'✅ ':'📝 ')+(x.kind=='mock'?'Deneme · ':DERS[x.subject_code]+' · ')+x.title,()=>preview(x),'o'));btn('Geri',tests,'o')}
+ btn('Paketi içe aktar',async()=>{const f=$('f').files[0];if(!f)return;const p=JSON.parse(await f.text());const n=await q(db.rpc(p.metadata?'admin_import_test2':'admin_import',{p}));alert(n+' soru eklendi');manage()});
+ t.sort((a,b)=>String(a.subject_code).localeCompare(String(b.subject_code))||a.week_no-b.week_no||a.title.localeCompare(b.title,'tr'));t.forEach(x=>btn((x.status=='published'?'✅ ':'📝 ')+(x.kind=='mock'?'Deneme · ':DERS[x.subject_code]+' · ')+x.title,()=>preview(x),'o'));btn('Geri',tests,'o')}
 
 async function preview(t){const r=await q(db.rpc('admin_preview',{p_test:t.id}));
  show('<b>'+esc(t.title)+'</b><p>Yönetici önizlemesi. Öğrenci cevap anahtarını görmez, şıkları işaretler.</p>'+r.map((x,i)=>'<div class=c>'+(x.img?'<img style=max-width:100% src="'+esc(x.img)+'">':'')+'<p>'+(i+1)+'. '+esc(x.question_text)+'\nA) '+esc(x.a)+'\nB) '+esc(x.b)+'\nC) '+esc(x.c)+'\nD) '+esc(x.d)+'\nAnahtar: '+esc(x.correct)+'</p></div>').join(''));
