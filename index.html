@@ -1,5 +1,39 @@
 <!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0b6b5c"><link rel="icon" href="icon-192.png"><title>İHO Hazırlık</title>
-<style>body{font:17px system-ui,sans-serif;margin:0;background:#f4f7f6;color:#123}main{max-width:620px;margin:auto;padding:16px}h1{color:#0b6b5c;font-size:22px}button,input{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:10px;border:1px solid #bcd}button{background:#0b6b5c;color:#fff}button.o{background:#fff;color:#123;text-align:left}button.s{background:#d5efe8;border:2px solid #0b6b5c}.c{background:#fff;border-radius:12px;padding:14px;margin:10px 0}input[type=checkbox]{width:auto}p{white-space:pre-line}.md h3{color:#0b6b5c;margin:14px 0 6px;font-size:18px}.md h4{color:#123;margin:10px 0 4px;font-size:16px}.md ul{margin:6px 0 10px 20px;padding:0}.md li{margin:4px 0;line-height:1.45}.md p{margin:6px 0;line-height:1.5;white-space:normal}</style></head>
+<style>
+body{font:16.5px/1.55 system-ui,-apple-system,sans-serif;margin:0;background:#f0f4f3;color:#1a2b34}
+main{max-width:640px;margin:auto;padding:16px 14px 36px}
+h1{color:#0b6b5c;font-size:22px;margin:4px 0 14px}
+button,input{font:inherit;width:100%;box-sizing:border-box;padding:12px 14px;margin:5px 0;border-radius:12px;border:1px solid #c5d6d2;cursor:pointer}
+button{background:#0b6b5c;color:#fff;font-weight:600}
+button.o{background:#fff;color:#1a2b34;text-align:left;font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+button.s{background:#d5efe8;border:2px solid #0b6b5c}
+.c{background:#fff;border-radius:14px;padding:15px;margin:10px 0;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+input[type=checkbox]{width:auto}
+p{white-space:pre-line}
+
+/* Konu Anlatımı Görsel Kartları */
+.l-hero{background:linear-gradient(135deg,#0b6b5c,#14917d);color:#fff;border-radius:16px;padding:16px 18px;margin:8px 0 14px;box-shadow:0 4px 12px rgba(11,107,92,.2)}
+.l-badge{display:inline-block;background:rgba(255,255,255,.22);padding:3px 10px;border-radius:99px;font-size:13px;font-weight:700;letter-spacing:.3px;margin-bottom:6px}
+.l-title{font-size:20px;font-weight:700;line-height:1.3;margin:0}
+.sec{background:#fff;border-radius:14px;padding:14px 16px;margin:12px 0;border-left:5px solid #0b6b5c;box-shadow:0 2px 6px rgba(0,0,0,.05)}
+.sec.ex{border-left-color:#2563eb;background:#f8fbff}
+.sec.warn{border-left-color:#d97706;background:#fffbf0}
+.sec.quiz{border-left-color:#7c3aed;background:#faf7ff}
+.sec-h{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;margin:0 0 10px;color:#0b6b5c}
+.sec.ex .sec-h{color:#1d4ed8}
+.sec.warn .sec-h{color:#b45309}
+.sec.quiz .sec-h{color:#6d28d9}
+.sec p{margin:7px 0;white-space:normal}
+.sec ul{margin:6px 0 8px;padding-left:20px}
+.sec li{margin:6px 0}
+.sec b{color:#0f3d35}
+.sec.ex b{color:#1e3a8a}
+.sec.warn b{color:#92400e}
+.sec.quiz b{color:#4c1d95}
+.ans-btn{display:inline-block;width:auto;padding:4px 11px;margin:4px 0 2px 4px;font-size:14px;font-weight:600;border-radius:8px;background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd}
+.ans-btn.open{background:#dcfce7;color:#166534;border-color:#86efac}
+.cta-test{background:linear-gradient(135deg,#0b6b5c,#0f8a75);padding:14px;font-size:16.5px;margin-top:14px;box-shadow:0 3px 10px rgba(11,107,92,.22)}
+</style></head>
 <body><main><h1>İHO Hazırlık</h1><div id="app">Yükleniyor...</div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
@@ -11,24 +45,52 @@ const $=id=>document.getElementById(id);
 function show(h){back=null;clearInterval(timer);app.innerHTML=h;scrollTo(0,0)}
 function btn(t,f,cls){const b=document.createElement('button');b.textContent=t;b.className=cls||'';b.onclick=f;if(BACK.includes(t)&&!back)back={t,f};app.append(b);return b}
 // telefonun geri tuşu uygulama içinde bir adım geri gider
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!BACK.includes(b.textContent))history.pushState(1,'')});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.classList.contains('ans-btn')&&!BACK.includes(b.textContent))history.pushState(1,'')});
 addEventListener('popstate',()=>{if(!back)return history.back();if(back.t=='Vazgeç'&&!confirm('Testten çıkılsın mı?'))return history.pushState(1,'');const f=back.f;back=null;f()});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 async function q(p){const{data,error}=await p;if(error){alert(error.message);throw error}return data}
 
+function toggleAns(el){
+  if(el.classList.contains('open'))return;
+  el.classList.add('open');
+  el.textContent='✅ '+el.dataset.ans;
+}
+
 function md(raw){
-  const inl=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\*(.+?)\*/g,'<i>$1</i>');
-  const lines=String(raw||'').split(/\r?\n/);let out='',ul=false;
-  const closeUl=()=>{if(ul){out+='</ul>';ul=false}};
+  const inl=s=>{
+    let h=esc(s);
+    // *(Cevap: ...)* ifadelerini tıklayınca açılan etkileşimli butona çevir
+    h=h.replace(/\*\(Cevap:\s*([^)]+)\)\*/g,(_,a)=>'<button type="button" class="ans-btn" data-ans="'+a+'" onclick="toggleAns(this)">👁️ Cevabı Gör</button>');
+    h=h.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\*(.+?)\*/g,'<i>$1</i>');
+    return h;
+  };
+  const lines=String(raw||'').split(/\r?\n/);
+  let blocks=[],cur={title:'',cls:'',icon:'📌',lines:[]};
   for(const line of lines){
     const s=line.trim();
-    if(!s){closeUl();continue}
-    if(s.startsWith('### ')){closeUl();out+='<h4>'+inl(s.slice(4))+'</h4>'}
-    else if(s.startsWith('## ')){closeUl();out+='<h3>'+inl(s.slice(3))+'</h3>'}
-    else if(/^[-*•]\s+/.test(s)){if(!ul){out+='<ul>';ul=true}out+='<li>'+inl(s.replace(/^[-*•]\s+/,''))+'</li>'}
-    else{closeUl();out+='<p>'+inl(s)+'</p>'}
+    if(s.startsWith('## ')){
+      if(cur.title||cur.lines.length)blocks.push(cur);
+      const t=s.slice(3),tl=t.toLowerCase();
+      let cls='',icon='📌';
+      if(tl.includes('örnek')||tl.includes('strateji')){cls='ex';icon='✏️'}
+      else if(tl.includes('dikkat')||tl.includes('tuzak')||tl.includes('hata')){cls='warn';icon='⚠️'}
+      else if(tl.includes('kontrol')||tl.includes('dene')){cls='quiz';icon='🧠'}
+      cur={title:t,cls,icon,lines:[]};
+    }else cur.lines.push(s);
   }
-  closeUl();return out;
+  if(cur.title||cur.lines.length)blocks.push(cur);
+  return blocks.map(b=>{
+    let body='',ul=false;
+    const closeUl=()=>{if(ul){body+='</ul>';ul=false}};
+    for(const s of b.lines){
+      if(!s){closeUl();continue}
+      if(s.startsWith('### ')){closeUl();body+='<p><b>'+inl(s.slice(4))+'</b></p>'}
+      else if(/^[-*•]\s+/.test(s)){if(!ul){body+='<ul>';ul=true}body+='<li>'+inl(s.replace(/^[-*•]\s+/,''))+'</li>'}
+      else{closeUl();body+='<p>'+inl(s)+'</p>'}
+    }
+    closeUl();
+    return '<div class="sec '+b.cls+'">'+(b.title?'<div class="sec-h"><span>'+b.icon+'</span><span>'+esc(b.title)+'</span></div>':'')+body+'</div>';
+  }).join('');
 }
 
 function login(){show('<div class=c><b>Öğrenci girişi</b><input id=e type=email placeholder="E-posta (veli e-postası olabilir)"><input id=p type=password placeholder="Şifre (en az 8 karakter)"><input id=n maxlength=30 placeholder="Adın (yalnızca ilk kayıtta)"><label><input id=k type=checkbox> Velim, adımın ve test sonuçlarımın saklanmasına izin veriyor (ilk kayıtta).</label></div>');
@@ -77,9 +139,9 @@ async function tests(){const{data:{user}}=await db.auth.getUser();const mine=use
  btn('Gelişimim',()=>report());btn('Derslerimi değiştir',choose,'o');if(admin)btn('Yönetim',manage,'o');btn('Çıkış',async()=>{await db.auth.signOut();folder=null;sub=null;login()},'o')}
 
 function readLesson(x,tl,done){
- show('<b>📖 Hafta '+x.week_no+' · '+esc(x.title)+'</b><div class="c md">'+md(x.content_md)+'</div>');
+ show('<div class="l-hero"><div class="l-badge">'+esc(DERS[x.subject_code]||x.subject_code)+' · Hafta '+x.week_no+'</div><div class="l-title">'+esc(x.title)+'</div></div>'+md(x.content_md));
  const wt=tl.filter(y=>y.week_no==x.week_no);
- wt.forEach(y=>{const a=done[y.id];btn((a?'✅ ':'📘 ')+'Bu Haftanın Testine Geç · '+y.title,()=>run(y))});
+ wt.forEach(y=>{const a=done[y.id];btn((a?'✅ ':'📘 ')+'Bu Haftanın Testine Geç · '+y.title,()=>run(y),'cta-test')});
  btn('Geri',()=>{sub='lessons';tests()},'o');
 }
 
