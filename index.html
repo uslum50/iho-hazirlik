@@ -1,5 +1,5 @@
 <!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0b6b5c"><link rel="icon" href="icon-192.png"><title>İHO Hazırlık</title>
-<style>body{font:17px system-ui,sans-serif;margin:0;background:#f4f7f6;color:#123}main{max-width:620px;margin:auto;padding:16px}h1{color:#0b6b5c;font-size:22px}button,input{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:10px;border:1px solid #bcd}button{background:#0b6b5c;color:#fff}button.o{background:#fff;color:#123;text-align:left}button.s{background:#d5efe8;border:2px solid #0b6b5c}.c{background:#fff;border-radius:12px;padding:14px;margin:10px 0}input[type=checkbox]{width:auto}p{white-space:pre-line}</style></head>
+<style>body{font:17px system-ui,sans-serif;margin:0;background:#f4f7f6;color:#123}main{max-width:620px;margin:auto;padding:16px}h1{color:#0b6b5c;font-size:22px}button,input{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:10px;border:1px solid #bcd}button{background:#0b6b5c;color:#fff}button.o{background:#fff;color:#123;text-align:left}button.s{background:#d5efe8;border:2px solid #0b6b5c}.c{background:#fff;border-radius:12px;padding:14px;margin:10px 0}input[type=checkbox]{width:auto}p{white-space:pre-line}.md h3{color:#0b6b5c;margin:14px 0 6px;font-size:18px}.md h4{color:#123;margin:10px 0 4px;font-size:16px}.md ul{margin:6px 0 10px 20px;padding:0}.md li{margin:4px 0;line-height:1.45}.md p{margin:6px 0;line-height:1.5;white-space:normal}</style></head>
 <body><main><h1>İHO Hazırlık</h1><div id="app">Yükleniyor...</div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
@@ -16,6 +16,22 @@ addEventListener('popstate',()=>{if(!back)return history.back();if(back.t=='Vazg
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 async function q(p){const{data,error}=await p;if(error){alert(error.message);throw error}return data}
 
+function md(raw){
+  const inl=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\*(.+?)\*/g,'<i>$1</i>');
+  const lines=String(raw||'').split(/?
+/);let out='',ul=false;
+  const closeUl=()=>{if(ul){out+='</ul>';ul=false}};
+  for(const line of lines){
+    const s=line.trim();
+    if(!s){closeUl();continue}
+    if(s.startsWith('### ')){closeUl();out+='<h4>'+inl(s.slice(4))+'</h4>'}
+    else if(s.startsWith('## ')){closeUl();out+='<h3>'+inl(s.slice(3))+'</h3>'}
+    else if(/^[-*•]\s+/.test(s)){if(!ul){out+='<ul>';ul=true}out+='<li>'+inl(s.replace(/^[-*•]\s+/,''))+'</li>'}
+    else{closeUl();out+='<p>'+inl(s)+'</p>'}
+  }
+  closeUl();return out;
+}
+
 function login(){show('<div class=c><b>Öğrenci girişi</b><input id=e type=email placeholder="E-posta (veli e-postası olabilir)"><input id=p type=password placeholder="Şifre (en az 8 karakter)"><input id=n maxlength=30 placeholder="Adın (yalnızca ilk kayıtta)"><label><input id=k type=checkbox> Velim, adımın ve test sonuçlarımın saklanmasına izin veriyor (ilk kayıtta).</label></div>');
  btn('Giriş yap',async()=>{await q(db.auth.signInWithPassword({email:$('e').value,password:$('p').value}));home()});
  btn('İlk kez kayıt ol',async()=>{const name=$('n').value.trim();if(!name)return alert('Adını yaz');if(!$('k').checked)return alert('Veli izni gerekli');if($('p').value.length<8)return alert('Şifre en az 8 karakter olmalı');
@@ -27,22 +43,46 @@ async function home(){const{data:{user}}=await db.auth.getUser();if(!user)return
  if(!kids.length)kids=await q(db.from('students').insert({nickname:user.user_metadata.name||'Öğrenci'}).select());
  kid=kids[0];tests()}
 
-const DERS={TR:'Türkçe',MAT:'Matematik',FEN:'Fen Bilimleri',SOS:'Sosyal Bilgiler',DKAB:'Din Kültürü',ING:'İngilizce'};let folder;
+const DERS={TR:'Türkçe',MAT:'Matematik',FEN:'Fen Bilimleri',SOS:'Sosyal Bilgiler',DKAB:'Din Kültürü',ING:'İngilizce'};let folder,sub;
 async function choose(){const{data:{user}}=await db.auth.getUser();const cur=user.user_metadata.subjects||[];
  show('<div class=c><b>Hangi derslere çalışıyorsun?</b>'+Object.entries(DERS).map(([c,n])=>'<p><label><input type=checkbox value='+c+(cur.includes(c)?' checked':'')+'> '+n+'</label></p>').join('')+'</div>');
- btn('Kaydet',async()=>{const l=[...app.querySelectorAll('input:checked')].map(x=>x.value);if(!l.length)return alert('En az bir ders seç');await q(db.auth.updateUser({data:{subjects:l}}));folder=null;tests()});if(cur.length)btn('Geri',tests,'o')}
+ btn('Kaydet',async()=>{const l=[...app.querySelectorAll('input:checked')].map(x=>x.value);if(!l.length)return alert('En az bir ders seç');await q(db.auth.updateUser({data:{subjects:l}}));folder=null;sub=null;tests()});if(cur.length)btn('Geri',tests,'o')}
 
 async function tests(){const{data:{user}}=await db.auth.getUser();const mine=user.user_metadata.subjects;if(!mine)return choose();
  const t=await q(db.from('tests').select('*').eq('status','published').order('week_no').order('title'));
+ const{data:lsData}=await db.from('lessons').select('*').eq('status','published').order('week_no');const ls=lsData||[];
  const done={};(await q(db.from('attempts').select('test_id,correct_count,total_count').eq('student_id',kid.id).order('submitted_at'))).forEach(a=>done[a.test_id]=a);
  const item=x=>{const a=done[x.id];btn((a?'✅ ':'📘 ')+x.title+(a?' ('+a.correct_count+'/'+a.total_count+')':''),()=>run(x),'o')};
- if(folder=='mock'){const mocks=t.filter(x=>x.kind=='mock'),okul=mocks.filter(x=>x.template_code=='ornek_okul'),diger=mocks.filter(x=>x.template_code!='ornek_okul');show('<b>📂 Denemeler</b>');btn('📂 Örnek Okul Denemeleri ('+okul.filter(x=>done[x.id]).length+'/'+okul.length+')',()=>{folder='ornek_okul';tests()},'o');diger.forEach(item);return btn('Derslere dön',()=>{folder=null;tests()})}
+ if(folder=='mock'){const mocks=t.filter(x=>x.kind=='mock'),okul=mocks.filter(x=>x.template_code=='ornek_okul'),diger=mocks.filter(x=>x.template_code!='ornek_okul');show('<b>📂 Denemeler</b>');btn('📂 Örnek Okul Denemeleri ('+okul.filter(x=>done[x.id]).length+'/'+okul.length+')',()=>{folder='ornek_okul';tests()},'o');diger.forEach(item);return btn('Derslere dön',()=>{folder=null;sub=null;tests()})}
  if(folder=='ornek_okul'){const l=t.filter(x=>x.kind=='mock'&&x.template_code=='ornek_okul');show('<b>📂 Örnek Okul Denemeleri</b>'+(l.length?'':'<p>Henüz yayınlanmış deneme yok.</p>'));l.forEach(item);return btn('Geri',()=>{folder='mock';tests()})}
- if(folder){const l=t.filter(x=>x.subject_code==folder);show('<b>📂 '+DERS[folder]+'</b>'+(l.length?'':'<p>Henüz yayınlanmış test yok.</p>'));l.forEach(item);return btn('Derslere dön',()=>{folder=null;tests()})}
+ if(folder){
+  const tl=t.filter(x=>x.subject_code==folder),ll=ls.filter(x=>x.subject_code==folder);
+  if(!sub){
+   show('<b>📂 '+DERS[folder]+'</b>');
+   btn('📖 Konu Anlatımları ('+ll.length+' konu)',()=>{sub='lessons';tests()},'o');
+   btn('📘 Testler ('+tl.filter(x=>done[x.id]).length+'/'+tl.length+' test)',()=>{sub='tests';tests()},'o');
+   return btn('Derslere dön',()=>{folder=null;sub=null;tests()});
+  }
+  if(sub=='lessons'){
+   show('<b>📖 '+DERS[folder]+' · Konu Anlatımları</b>'+(ll.length?'':'<p>Henüz konu anlatımı eklenmedi.</p>'));
+   ll.forEach(x=>btn('📖 Hafta '+x.week_no+' · '+x.title,()=>readLesson(x,tl,done),'o'));
+   return btn('Geri',()=>{sub=null;tests()});
+  }
+  show('<b>📘 '+DERS[folder]+' · Testler</b>'+(tl.length?'':'<p>Henüz yayınlanmış test yok.</p>'));
+  tl.forEach(item);
+  return btn('Geri',()=>{sub=null;tests()});
+ }
  const admin=await q(db.rpc('is_admin'));show('<b>Merhaba '+esc(kid.nickname)+'</b><p>Derslerim</p>');
- mine.forEach(c=>{const l=t.filter(x=>x.subject_code==c);btn('📂 '+DERS[c]+' ('+l.filter(x=>done[x.id]).length+'/'+l.length+' test)',()=>{folder=c;tests()},'o')});
- btn('📂 Denemeler ('+t.filter(x=>x.kind=='mock').length+')',()=>{folder='mock';tests()},'o');
- btn('Gelişimim',()=>report());btn('Derslerimi değiştir',choose,'o');if(admin)btn('Yönetim',manage,'o');btn('Çıkış',async()=>{await db.auth.signOut();folder=null;login()},'o')}
+ mine.forEach(c=>{const l=t.filter(x=>x.subject_code==c);btn('📂 '+DERS[c]+' ('+l.filter(x=>done[x.id]).length+'/'+l.length+' test)',()=>{folder=c;sub=null;tests()},'o')});
+ btn('📂 Denemeler ('+t.filter(x=>x.kind=='mock').length+')',()=>{folder='mock';sub=null;tests()},'o');
+ btn('Gelişimim',()=>report());btn('Derslerimi değiştir',choose,'o');if(admin)btn('Yönetim',manage,'o');btn('Çıkış',async()=>{await db.auth.signOut();folder=null;sub=null;login()},'o')}
+
+function readLesson(x,tl,done){
+ show('<b>📖 Hafta '+x.week_no+' · '+esc(x.title)+'</b><div class="c md">'+md(x.content_md)+'</div>');
+ const wt=tl.filter(y=>y.week_no==x.week_no);
+ wt.forEach(y=>{const a=done[y.id];btn((a?'✅ ':'📘 ')+'Bu Haftanın Testine Geç · '+y.title,()=>run(y))});
+ btn('Geri',()=>{sub='lessons';tests()},'o');
+}
 
 async function run(t){const rows=await q(db.from('test_questions').select('position,questions(*)').eq('test_id',t.id).order('position'));
  const ans={};let i=0,sent=false;const end=t.duration_minutes?Date.now()+t.duration_minutes*60000:0;
@@ -57,7 +97,8 @@ async function run(t){const rows=await q(db.from('test_questions').select('posit
 
 async function result(id){const r=await q(db.from('attempt_answers').select('*,questions(*)').eq('attempt_id',id));const ok=r.filter(x=>x.is_correct).length;
  const opt=(x,L)=>esc(x.questions['option_'+L.toLowerCase()]);
- show('<div class=c><b>'+ok+' doğru / '+r.length+' soru</b></div>'+r.map(x=>'<div class=c>'+(x.is_correct?'✅ ':'❌ ')+esc(x.questions.question_text)+'<p>Senin cevabın: '+(x.selected_option?opt(x,x.selected_option):'Boş')+(x.is_correct?'':'\nDoğru cevap: '+opt(x,x.correct_option))+'</p></div>').join(''));btn('Testlere dön',tests)}
+ show('<div class=c><b>'+ok+' doğru / '+r.length+' soru</b></div>'+r.map(x=>'<div class=c>'+(x.is_correct?'✅ ':'❌ ')+esc(x.questions.question_text)+'<p>Senin cevabın: '+(x.selected_option?opt(x,x.selected_option):'Boş')+(x.is_correct?'':'
+Doğru cevap: '+opt(x,x.correct_option))+'</p></div>').join(''));btn('Testlere dön',tests)}
 
 async function report(sec){const r=await q(db.from('attempt_answers').select('is_correct,attempts!inner(student_id),questions(subject_code,topic_name)').eq('attempts.student_id',kid.id));
  const m={};r.forEach(x=>{const c=x.questions.subject_code,k=x.questions.topic_name;m[c]??={};m[c][k]??=[0,0];m[c][k][1]++;if(x.is_correct)m[c][k][0]++});
@@ -65,12 +106,17 @@ async function report(sec){const r=await q(db.from('attempt_answers').select('is
  if(!sec){show('<b>Gelişimim</b>'+(r.length?'':'<p>Henüz çözülen test yok.</p>'));Object.keys(DERS).filter(c=>m[c]).forEach(c=>btn('📂 '+DERS[c]+' · '+pct(sum(c)),()=>report(c),'o'));return btn('Geri',tests,'o')}
  show('<b>📂 '+DERS[sec]+' · önce eksikler</b>'+Object.entries(m[sec]).sort((a,b)=>a[1][0]/a[1][1]-b[1][0]/b[1][1]).map(([k,v])=>'<div class=c>'+esc(k)+'<p>'+pct(v)+' ('+v[0]+'/'+v[1]+')</p><progress max='+v[1]+' value='+v[0]+'></progress></div>').join(''));btn('Geri',()=>report(),'o')}
 
-async function manage(){const t=await q(db.rpc('admin_tests'));show('<b>Yönetim</b><p>Soru paketi (JSON) yükle:</p><input id=f type=file accept=.json>');
- btn('Paketi içe aktar',async()=>{const f=$('f').files[0];if(!f)return;const p=JSON.parse(await f.text());const fn=p.metadata?.exam_type=='mock'?'admin_import_mock':(p.metadata?'admin_import_test2':'admin_import');const n=await q(db.rpc(fn,{p}));alert(n+' soru eklendi');manage()});
+async function manage(){const t=await q(db.rpc('admin_tests'));show('<b>Yönetim</b><p>Soru veya konu anlatımı paketi (JSON) yükle:</p><input id=f type=file accept=.json>');
+ btn('Paketi içe aktar',async()=>{const f=$('f').files[0];if(!f)return;const p=JSON.parse(await f.text());const isL=p.metadata?.type=='lessons'||Array.isArray(p.lessons);const fn=isL?'admin_import_lessons':(p.metadata?.exam_type=='mock'?'admin_import_mock':(p.metadata?'admin_import_test2':'admin_import'));const n=await q(db.rpc(fn,{p}));alert(n+(isL?' konu anlatımı eklendi':' soru eklendi'));manage()});
  t.sort((a,b)=>String(a.subject_code).localeCompare(String(b.subject_code))||a.week_no-b.week_no||a.title.localeCompare(b.title,'tr'));t.forEach(x=>btn((x.status=='published'?'✅ ':'📝 ')+(x.kind=='mock'?'Deneme · ':DERS[x.subject_code]+' · ')+x.title,()=>preview(x),'o'));btn('Geri',tests,'o')}
 
 async function preview(t){const r=await q(db.rpc('admin_preview',{p_test:t.id}));
- show('<b>'+esc(t.title)+'</b><p>Yönetici önizlemesi. Öğrenci cevap anahtarını görmez, şıkları işaretler.</p>'+r.map((x,i)=>'<div class=c>'+(x.img?'<img style=max-width:100% src="'+esc(x.img)+'">':'')+'<p>'+(i+1)+'. '+esc(x.question_text)+'\nA) '+esc(x.a)+'\nB) '+esc(x.b)+'\nC) '+esc(x.c)+'\nD) '+esc(x.d)+'\nAnahtar: '+esc(x.correct)+'</p></div>').join(''));
+ show('<b>'+esc(t.title)+'</b><p>Yönetici önizlemesi. Öğrenci cevap anahtarını görmez, şıkları işaretler.</p>'+r.map((x,i)=>'<div class=c>'+(x.img?'<img style=max-width:100% src="'+esc(x.img)+'">':'')+'<p>'+(i+1)+'. '+esc(x.question_text)+'
+A) '+esc(x.a)+'
+B) '+esc(x.b)+'
+C) '+esc(x.c)+'
+D) '+esc(x.d)+'
+Anahtar: '+esc(x.correct)+'</p></div>').join(''));
  if(t.status!='published')btn('Onayla ve yayınla',async()=>{await q(db.rpc('admin_publish',{p_test:t.id}));manage()});btn('Geri',manage,'o')}
 
 home();
