@@ -43,17 +43,20 @@ report = async function (sec) {
   });
 };
 
-// Sonuç ekranı: yanlış ve boş sorularda çözüm açıklaması
-result = async function (id) {
-  const r = await q(db.from('attempt_answers').select('*,questions(*)').eq('attempt_id', id));
-  const { data: ex } = await db.rpc('attempt_explanations', { p_attempt: id });
+// Sonuç ekranı index.html'den gelir (doğru/yanlış/boş, geçmiş, tekrar çöz). Burada yalnızca çözüm açıklaması eklenir.
+const asilSonuc = result;
+result = async function (id, testObj) {
+  await asilSonuc(id, testObj);
+  const [{ data: rows }, { data: ex }] = await Promise.all([
+    db.from('attempt_answers').select('question_id,questions(question_text)').eq('attempt_id', id),
+    db.rpc('attempt_explanations', { p_attempt: id })
+  ]);
   const coz = Object.fromEntries((ex || []).map(x => [x.question_id, x.explanation]));
-  const opt = (x, L) => esc(x.questions['option_' + L.toLowerCase()]);
-  show('<div class=c><b>' + r.filter(x => x.is_correct).length + ' doğru / ' + r.length + ' soru</b></div>' + r.map(x => '<div class=c>' + (x.is_correct ? '✅ ' : '❌ ') + esc(x.questions.question_text) +
-    (x.questions.image_url ? '<img style=max-width:100% src="' + esc(x.questions.image_url) + '">' : '') +
-    '<p>Senin cevabın: ' + (x.selected_option ? opt(x, x.selected_option) : 'Boş') + (x.is_correct ? '' : '\nDoğru cevap: ' + opt(x, x.correct_option)) + '</p>' +
-    (coz[x.question_id] ? '<p>💡 ' + esc(coz[x.question_id]) + '</p>' : '') + '</div>').join(''));
-  btn('Testlere dön', tests);
+  const metin = new Map((rows || []).filter(x => coz[x.question_id]).map(x => [x.questions.question_text, coz[x.question_id]]));
+  app.querySelectorAll('.c').forEach(k => {
+    const p = k.querySelector('p'), a = p && metin.get(p.textContent);
+    if (a && !k.querySelector('.exp-box')) k.insertAdjacentHTML('beforeend', '<div class=exp-box><b>💡 Çözüm:</b> ' + esc(a) + '</div>');
+  });
 };
 
 // Yönetim: açıklaması eksik soruları Gemini için indir (100'er)
@@ -78,4 +81,17 @@ preview = async function (t) {
     '<p>' + (i + 1) + '. ' + esc(x.question_text) + '\nA) ' + esc(x.a) + '\nB) ' + esc(x.b) + '\nC) ' + esc(x.c) + '\nD) ' + esc(x.d) + '\nAnahtar: ' + esc(x.correct) + '</p><p>💡 ' + esc(x.explanation || 'Açıklama yok') + '</p></div>').join(''));
   if (t.status != 'published') btn('Onayla ve yayınla', async () => { await q(db.rpc('admin_publish', { p_test: t.id })); manage(); });
   btn('Geri', manage, 'o');
+};
+
+// Yönetici: testi sil
+const eskiOnizleme = preview;
+preview = async function (t) {
+  await eskiOnizleme(t);
+  btn('🗑️ Bu testi sil', async () => {
+    const n = await q(db.rpc('admin_test_attempts', { p_test: t.id }));
+    if (!confirm('"' + t.title + '" ve soruları kalıcı olarak silinecek.' + (n ? ' Bu teste ait ' + n + ' öğrenci sonucu da silinecek.' : '') + ' Emin misin?')) return;
+    await q(db.rpc('admin_delete_test', { p_test: t.id }));
+    alert('Test silindi.');
+    manage();
+  }, 'o');
 };
