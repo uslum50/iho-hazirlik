@@ -134,17 +134,16 @@ async function openPdfExamList() {
   exams.forEach(ex => {
     const a = done[ex.id];
     btn((a ? '✅ ' : '📄 ') + ex.title + (a ? ` (${a.correct_count}D ${a.wrong_count}Y ${a.blank_count}B)` : ` (${ex.question_count} soru)`),
-      () => startPdfExam(ex), 'o');
+      () => startPdfExam(ex, !!a), 'o');
   });
   btn('Geri', () => { folder = 'mock'; tests(); }, 'o');
 }
 
-async function startPdfExam(exam) {
-  const ans = {};
+async function startPdfExam(exam, hasAttempt) {
+  let ans = {};
   const qCount = Number(exam.question_count) || 100;
   const isFiveSec = qCount === 100;
-  let activeSec = 0, scale = 1.0, pdfDoc = null, finished = false, evalResult = null, splitBigPdf = false, renderToken = 0;
-  const end = exam.duration_minutes ? Date.now() + exam.duration_minutes * 60000 : 0;
+  let activeSec = 0, scale = 1.0, pdfDoc = null, finished = false, evalResult = null, splitBigPdf = false, renderToken = 0, tm;
 
   const oldOv = document.getElementById('pdf-ov');
   if (oldOv) oldOv.remove();
@@ -167,11 +166,24 @@ async function startPdfExam(exam) {
       <span id=pcnt>0 / ${qCount}</span>
       <button id=psplit style="width:auto;padding:4px 8px;margin:0;font-size:12px;background:#e2e8f0;color:#1e293b;border:0">⇅ Boyut</button>
       <button id=pfin style="width:auto;padding:5px 12px;margin:0;font-size:13px">Bitir</button>
+      <button id=pretry style="display:none;width:auto;padding:5px 10px;margin:0;font-size:12px;background:#0b6b5c;color:#fff;border:0">🔁 Tekrar Çöz</button>
     </div>
     <div id=sec-tabs style="display:${isFiveSec?'flex':'none'};gap:4px;padding:5px 8px;background:#f8fafc;border-bottom:1px solid #e2e8f0;flex-shrink:0"></div>
     <div id=opt-pane style="flex:4;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#fff;padding:8px 10px 24px"></div>
   `;
   document.body.append(ov);
+
+  const startTimer = () => {
+    clearInterval(tm);
+    if (!exam.duration_minutes) { ov.querySelector('#ptm').textContent = ''; return; }
+    const end = Date.now() + exam.duration_minutes * 60000;
+    const tick = () => {
+      const s = Math.max(0, Math.round((end - Date.now()) / 1000));
+      ov.querySelector('#ptm').textContent = `⏱ ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+      if (!s && !finished) finish(true);
+    };
+    tm = setInterval(tick, 1000); tick();
+  };
 
   const drawTabs = () => {
     if (!isFiveSec) return;
@@ -245,7 +257,7 @@ async function startPdfExam(exam) {
     }
   };
 
-    const renderPdf = async () => {
+  const renderPdf = async () => {
     if (!pdfDoc) return;
     const myToken = ++renderToken;
     const pane = ov.querySelector('#pdf-pane');
@@ -268,14 +280,22 @@ async function startPdfExam(exam) {
     }
   };
 
+  const setReviewMode = () => {
+    finished = true;
+    clearInterval(tm);
+    ov.querySelector('#ptm').textContent = '✅ Çözüldü';
+    ov.querySelector('#pcnt').textContent = `${Object.keys(ans).length} / ${qCount}`;
+    ov.querySelector('#pfin').style.display = 'none';
+    ov.querySelector('#pretry').style.display = 'inline-block';
+  };
 
-  const finish = async () => {
+  const finish = async (auto) => {
     if (finished) return;
     const empty = qCount - Object.keys(ans).length;
-    if (!confirm(`${empty} boş soru var. Optik formu değerlendirilsin mi?`)) return;
+    if (!auto && !confirm(`${empty} boş soru var. Optik formu değerlendirilsin mi?`)) return;
     finished = true; clearInterval(tm);
     evalResult = await q(db.rpc('submit_pdf_exam', { p_student: kid.id, p_exam: exam.id, p_answers: ans }));
-    ov.querySelector('#pfin').style.display = 'none';
+    setReviewMode();
     drawOptik(true);
   };
 
@@ -286,21 +306,36 @@ async function startPdfExam(exam) {
     ov.querySelector('#pdf-pane').style.flex = splitBigPdf ? '7.5' : '6';
     ov.querySelector('#opt-pane').style.flex = splitBigPdf ? '2.5' : '4';
   };
-  ov.querySelector('#pfin').onclick = finish;
+  ov.querySelector('#pfin').onclick = () => finish(false);
+  ov.querySelector('#pretry').onclick = () => {
+    if (!confirm('Sınavı baştan tekrar çözmek istiyor musun?')) return;
+    ans = {};
+    finished = false;
+    evalResult = null;
+    ov.querySelector('#pfin').style.display = 'inline-block';
+    ov.querySelector('#pretry').style.display = 'none';
+    ov.querySelector('#pcnt').textContent = `0 / ${qCount}`;
+    startTimer();
+    drawTabs();
+    drawOptik(true);
+  };
   ov.querySelector('#px').onclick = () => {
     if (!finished && !confirm('Sınavdan çıkılsın mı?')) return;
     renderToken++; clearInterval(tm); ov.remove(); openPdfExamList();
   };
 
-  let tm;
-  if (end) {
-    const tick = () => {
-      const s = Math.max(0, Math.round((end - Date.now()) / 1000));
-      ov.querySelector('#ptm').textContent = `⏱ ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
-      if (!s && !finished) finish();
-    };
-    tm = setInterval(tick, 1000); tick();
+  // Daha önce çözüldüyse son sonucu getir ve inceleme modunda aç
+  if (hasAttempt) {
+    try {
+      const rev = await q(db.rpc('get_pdf_exam_review', { p_student: kid.id, p_exam: exam.id }));
+      if (rev) {
+        ans = rev.answers || {};
+        evalResult = rev;
+        setReviewMode();
+      }
+    } catch (e) { console.warn(e); }
   }
+  if (!finished) startTimer();
 
   drawTabs();
   drawOptik(true);
