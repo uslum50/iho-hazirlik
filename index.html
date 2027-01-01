@@ -77,14 +77,15 @@ input[type=checkbox]{width:auto}
 const db=supabase.createClient('https://ofgqluqeuymxgqvdjdrt.supabase.co','sb_publishable_0S39myYU8ZMWUtKm5VaRrA_ezL8WHCG');
 const app=document.getElementById('app');
 let kid,timer,back;
-const BACK=['Önceki','Geri','Derslere dön','Testlere dön','Vazgeç'];
+const BACK=['Önceki','Geri','Derslere dön','Testlere dön','Vazgeç','Öğrenme yolculuğuma dön'];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const $=id=>document.getElementById(id);
 function show(h){back=null;clearInterval(timer);app.innerHTML=h;scrollTo(0,0)}
 function btn(t,f,cls){const b=document.createElement('button');b.textContent=t;b.className=cls||'';b.onclick=f;if(BACK.includes(t)&&!back)back={t,f};app.append(b);return b}
-// telefonun geri tuşu uygulama içinde bir adım geri gider
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.classList.contains('ans-btn')&&!BACK.includes(b.textContent))history.pushState(1,'')});
-addEventListener('popstate',()=>{if(!back)return history.back();if(back.t=='Vazgeç'&&!confirm('Testten çıkılsın mı?'))return history.pushState(1,'');const f=back.f;back=null;f()});
+// Telefonun geri tuşunu uygulama içinde tut; tarayıcı/uygulama kapanmasına izin verme.
+history.replaceState({iho:true},'',location.href);history.pushState({iho:true},'',location.href);
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.classList.contains('ans-btn')&&!BACK.includes(b.textContent))history.pushState({iho:true},'',location.href)});
+addEventListener('popstate',()=>{const f=back&&back.f,t=back&&back.t;back=null;if(t=='Vazgeç'&&!confirm('Testten çıkılsın mı?')){history.pushState({iho:true},'',location.href);return}if(f)f();history.pushState({iho:true},'',location.href)});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 async function q(p){const{data,error}=await p;if(error){alert(error.message);throw error}return data}
 
@@ -163,7 +164,21 @@ async function tests(){const{data:{user}}=await db.auth.getUser();const mine=use
  if(folder=='journey'){show('<div class="hero"><span class="owl">🦉</span><div class=eyebrow style=color:#e7eaff>İHO HAZIRLIK</div><h2>Öğrenme Yolculuğum</h2><p>Kendi hızında ilerle, öğrendikçe yeni başarılar kazan!</p></div><div class=panel><div class=stat-row><div class=stat><strong>'+completedUnits+'</strong><span>Tamamlanan ünite</span></div><div class=stat><strong>'+totalUnits+'</strong><span>Toplam ünite</span></div><div class=stat><strong>'+Math.round(completedUnits/Math.max(1,totalUnits)*100)+'%</strong><span>İlerleme</span></div></div><div class=progress><i style="width:'+Math.round(completedUnits/Math.max(1,totalUnits)*100)+'%"></i></div></div>');
   for(let st=0;st<16;st+=4){const group=units.filter(w=>w>=st+1&&w<=st+4);if(!group.length)continue;app.insertAdjacentHTML('beforeend','<div class=section-head><b>🏅 '+(st/4+1)+'. Etap</b><small>'+group.length+' ünite</small></div>');group.forEach(w=>{const ul=ls.filter(x=>Number(x.week_no)==w),ut=regular.filter(x=>Number(x.week_no)==w),lc=ul.filter(x=>lessonDone[String(x.id)]).length,tc=ut.filter(x=>done[x.id]).length,all=ul.length+ut.length,finished=all>0&&lc+tc==all;const d=document.createElement('div');d.className='unit-card';d.innerHTML='<div class=unit-top><b>Ünite '+w+'</b><span class=pill>'+(finished?'Tamamlandı':(lc+tc)+'/'+all+' görev')+'</span></div><p>'+lc+'/'+ul.length+' konu · '+tc+'/'+ut.length+' test tamamlandı</p><div class=progress><i style="width:'+Math.round((lc+tc)/Math.max(1,all)*100)+'%"></i></div>';const b=document.createElement('button');b.className='o';b.textContent='Üniteyi görüntüle';b.onclick=()=>{folder='unit';sub=String(w);tests()};d.append(b);app.append(d)})}
   btn('Geri',()=>{folder=null;tests()},'o');return}
- if(folder=='unit'){const w=Number(sub),ul=ls.filter(x=>Number(x.week_no)==w),ut=regular.filter(x=>Number(x.week_no)==w);show('<h2>📚 Ünite '+w+'</h2><p class=subtle>Bu ünitedeki konularını ve testlerini tamamla. İstediğin hızda ilerleyebilirsin.</p>');ul.forEach(x=>btn((lessonDone[String(x.id)]?'✅ ':'📖 ')+x.title,()=>readLesson(x,ut,done),'o'));ut.forEach(x=>item(x));return btn('Öğrenme yolculuğuma dön',()=>{folder='journey';tests()},'o')}
+ if(folder=='unit'){
+  const w=Number(sub),ul=ls.filter(x=>Number(x.week_no)==w),ut=regular.filter(x=>Number(x.week_no)==w);
+  show('<div class=section-head><b>📚 Ünite '+w+'</b><span class=pill>Öğrenme ünitesi</span></div><p class=subtle>Her dersi kendi konu anlatımları ve testleriyle tamamla. İstediğin hızda ilerleyebilirsin.</p>');
+  const subjects=Object.keys(DERS).filter(code=>ul.some(x=>x.subject_code==code)||ut.some(x=>x.subject_code==code));
+  subjects.forEach(code=>{
+   const sl=ul.filter(x=>x.subject_code==code),st=ut.filter(x=>x.subject_code==code);
+   const panel=document.createElement('section');panel.className='panel';
+   panel.innerHTML='<div class=section-head style="margin-top:0"><b>📘 '+esc(DERS[code])+'</b><span class=pill>'+((sl.filter(x=>lessonDone[String(x.id)]).length)+(st.filter(x=>done[x.id]).length))+'/'+(sl.length+st.length)+' tamamlandı</span></div>';
+   if(sl.length){const h=document.createElement('div');h.className='eyebrow';h.textContent='Konu anlatımları';panel.append(h);sl.forEach(x=>{const b=document.createElement('button');b.className='o';b.textContent=(lessonDone[String(x.id)]?'✅ ':'📖 ')+x.title;b.onclick=()=>readLesson(x,st,done,()=>{folder='unit';sub=String(w);tests()});panel.append(b)})}
+   if(st.length){const h=document.createElement('div');h.className='eyebrow';h.style.marginTop='12px';h.textContent='Testler';panel.append(h);st.forEach(x=>{const b=document.createElement('button');b.className='o';const a=done[x.id];b.textContent=(a?'✅ ':'📘 ')+x.title+(a?' ('+a.correct_count+'/'+a.total_count+')':'');b.onclick=()=>run(x);panel.append(b)})}
+   app.append(panel)
+  });
+  if(!subjects.length)app.insertAdjacentHTML('beforeend','<p>Bu ünitede henüz yayınlanmış konu veya test yok.</p>');
+  return btn('Öğrenme yolculuğuma dön',()=>{folder='journey';tests()},'o')
+}
  if(folder){
   const tl=t.filter(x=>x.subject_code==folder&&x.kind!='mock'),ll=ls.filter(x=>x.subject_code==folder);
   if(!sub){show('<h2>📚 '+DERS[folder]+'</h2>');btn('📖 Konu Anlatımları ('+ll.length+' konu)',()=>{sub='lessons';tests()},'o');btn('📘 Testler ('+tl.filter(x=>done[x.id]).length+'/'+tl.length+' test)',()=>{sub='tests';tests()},'o');return btn('Derslere dön',()=>{folder=null;sub=null;tests()},'o')}
@@ -174,12 +189,12 @@ async function tests(){const{data:{user}}=await db.auth.getUser();const mine=use
  const sg=$('subjects');mine.forEach(c=>{const l=t.filter(x=>x.subject_code==c&&x.kind!='mock'),b=document.createElement('button');b.className='subject '+({TR:'tr',MAT:'mat',FEN:'fen',SOS:'sos',DKAB:'dkab',ING:'ing'}[c]||'');b.innerHTML='<b>'+({TR:'📘 ',MAT:'🧮 ',FEN:'🔬 ',SOS:'🌍 ',DKAB:'🌙 ',ING:'🔤 '}[c]||'📚 ')+DERS[c]+'</b><small>'+l.filter(x=>done[x.id]).length+'/'+l.length+' test tamamlandı</small>';b.onclick=()=>{folder=c;sub=null;tests()};sg.append(b)});
  btn('🧭 Öğrenme Yolculuğum · '+completedUnits+'/'+totalUnits+' ünite',()=>{folder='journey';tests()},'o');btn('📝 Denemeler',()=>{folder='mock';sub=null;tests()},'o');btn('📈 Gelişimim',()=>report(),'o');btn('Derslerimi değiştir',choose,'o');if(admin)btn('⚙️ Yönetim',manage,'o');btn('Çıkış',async()=>{await db.auth.signOut();folder=null;sub=null;login()},'o')}
 
-function readLesson(x,tl,done){
+function readLesson(x,tl,done,returnFn){
  const completed=!!(window.__lessonDone||{})[String(x.id)];
  show('<div class="l-hero"><div class="l-badge">'+esc(DERS[x.subject_code]||x.subject_code)+' · Ünite '+x.week_no+'</div><div class="l-title">'+esc(x.title)+'</div></div>'+md(x.content_md));
  const wt=tl.filter(y=>y.week_no==x.week_no);wt.forEach(y=>{const a=done[y.id];btn((a?'✅ ':'📘 ')+'Ünitenin Testine Geç · '+y.title,()=>run(y),'cta-test')});
  const mark=btn(completed?'✅ Konu tamamlandı':'☑️ Konuyu tamamladım',async()=>{if(completed)return;const{data:{user}}=await db.auth.getUser();const payload={user_id:user.id,student_id:String(kid.id),lesson_id:String(x.id),completed_at:new Date().toISOString()};try{await q(db.from('lesson_progress').upsert(payload,{onConflict:'user_id,student_id,lesson_id'}));window.__lessonDone[String(x.id)]={lesson_id:String(x.id),completed_at:payload.completed_at};alert('Harika! Konuyu tamamladın. 🦉');tests()}catch(e){alert('İlerleme kaydedilemedi. Supabase SQL kurulumunun tamamlandığını kontrol et.')}} ,'complete-btn');
- btn('Geri',()=>{sub='lessons';tests()},'o');
+ btn('Geri',returnFn||(()=>{sub='lessons';tests()}),'o');
 }
 
 async function run(t){const rows=await q(db.from('test_questions').select('position,questions(*)').eq('test_id',t.id).order('position'));
