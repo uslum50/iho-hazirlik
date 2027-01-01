@@ -234,12 +234,19 @@ async function run(t){const rows=await q(db.from('test_questions').select('posit
 async function result(id,testObj){
  const r=await q(db.from('attempt_answers').select('*,questions(*)').eq('attempt_id',id));
  let hist=[];
- if(testObj){hist=await q(db.from('attempts').select('id,correct_count,total_count,submitted_at').eq('student_id',kid.id).eq('test_id',testObj.id).order('submitted_at',{ascending:true}))}
+ if(testObj){
+  hist=await q(db.from('attempts').select('id,correct_count,total_count,submitted_at').eq('student_id',kid.id).eq('test_id',testObj.id).order('submitted_at',{ascending:true}));
+  const tq=await q(db.from('test_questions').select('question_id,position').eq('test_id',testObj.id));
+  const pos=new Map(tq.map(x=>[String(x.question_id),Number(x.position)]));
+  r.sort((a,b)=>(pos.get(String(a.question_id||a.questions?.id))??9999)-(pos.get(String(b.question_id||b.questions?.id))??9999));
+ }
  const ok=r.filter(x=>x.is_correct).length,blk=r.filter(x=>!x.selected_option).length,wrg=r.length-ok-blk;
  const fmtD=s=>s?new Date(s).toLocaleDateString('tr-TR',{day:'2-digit',month:'2-digit'}):'';
  const histHtml=hist.length>1?'<div class=eyebrow style="margin-top:10px">📜 Çözüm Geçmişi</div><div class=hist-bar>'+hist.map((h,idx)=>'<button type=button class="hist-btn'+(String(h.id)==String(id)?' act':'')+'" data-aid="'+esc(h.id)+'">'+(idx+1)+'. Çözüm · '+fmtD(h.submitted_at)+' ('+h.correct_count+'/'+h.total_count+')</button>').join('')+'</div>':'';
+ const filterHtml='<div class=hist-bar id=f-bar style="margin-top:12px"><button type=button class="hist-btn act" data-f=all>Tümü ('+r.length+')</button><button type=button class=hist-btn data-f=ok>✅ Doğru ('+ok+')</button><button type=button class=hist-btn data-f=bad>❌ Yanlış ('+wrg+')</button><button type=button class=hist-btn data-f=blk>⚪ Boş ('+blk+')</button></div>';
  const cards=r.map((x,idx)=>{
   const qx=x.questions,sel=x.selected_option||'',cor=x.correct_option||'';
+  const st=!sel?'blk':(x.is_correct?'ok':'bad');
   const tag=!sel?'<span class="q-tag blk">⚪ Boş bırakıldı</span>':(x.is_correct?'<span class="q-tag ok">✅ Doğru</span>':'<span class="q-tag bad">❌ Yanlış</span>');
   const opts=['A','B','C','D'].map(L=>{
    let cls='opt-row';
@@ -248,10 +255,16 @@ async function result(id,testObj){
    return '<div class="'+cls+'"><b>'+L+')</b> '+esc(qx['option_'+L.toLowerCase()])+(L==sel?' <small>(Senin cevabın)</small>':'')+'</div>';
   }).join('');
   const exp=qx.solution_explanation?'<div class=exp-box><b>💡 Açıklama:</b> '+esc(qx.solution_explanation)+'</div>':'';
-  return '<div class=c><div class=q-head><b>Soru '+(idx+1)+'</b>'+tag+'</div><p>'+esc(qx.question_text)+'</p>'+(qx.image_url?'<img style="max-width:100%;margin-bottom:8px" src="'+esc(qx.image_url)+'">':'')+opts+exp+'</div>';
+  return '<div class="c q-card" data-st="'+st+'"><div class=q-head><b>Soru '+(idx+1)+'</b>'+tag+'</div><p>'+esc(qx.question_text)+'</p>'+(qx.image_url?'<img style="max-width:100%;margin-bottom:8px" src="'+esc(qx.image_url)+'">':'')+opts+exp+'</div>';
  }).join('');
- show('<div class=c>'+(testObj?'<h2 style="margin-top:0">'+esc(testObj.title)+'</h2>':'')+'<div class=stat-row><div class=stat><strong style="color:#16a34a">'+ok+'</strong><span>Doğru</span></div><div class=stat><strong style="color:#dc2626">'+wrg+'</strong><span>Yanlış</span></div><div class=stat><strong style="color:#64748b">'+blk+'</strong><span>Boş</span></div></div>'+histHtml+(testObj?'<button type=button id=retry-top class=cta-test style="margin-top:12px">🔁 Sınavı Tekrar Çöz</button>':'')+'</div>'+cards);
+ show('<div class=c>'+(testObj?'<h2 style="margin-top:0">'+esc(testObj.title)+'</h2>':'')+'<div class=stat-row><div class=stat><strong style="color:#16a34a">'+ok+'</strong><span>Doğru</span></div><div class=stat><strong style="color:#dc2626">'+wrg+'</strong><span>Yanlış</span></div><div class=stat><strong style="color:#64748b">'+blk+'</strong><span>Boş</span></div></div>'+histHtml+filterHtml+(testObj?'<button type=button id=retry-top class=cta-test style="margin-top:12px">🔁 Sınavı Tekrar Çöz</button>':'')+'</div>'+cards);
  app.querySelectorAll('.hist-btn[data-aid]').forEach(b=>b.onclick=()=>result(b.dataset.aid,testObj));
+ app.querySelectorAll('#f-bar .hist-btn').forEach(b=>b.onclick=()=>{
+  app.querySelectorAll('#f-bar .hist-btn').forEach(x=>x.classList.remove('act'));
+  b.classList.add('act');
+  const f=b.dataset.f;
+  app.querySelectorAll('.q-card').forEach(c=>c.style.display=(f=='all'||c.dataset.st==f)?'':'none');
+ });
  if(testObj&&$('retry-top'))$('retry-top').onclick=()=>{if(confirm('Bu sınavı baştan tekrar çözmek istiyor musun?'))run(testObj)};
  btn('Testlere dön',tests);
 }
