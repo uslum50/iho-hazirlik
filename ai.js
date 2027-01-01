@@ -70,3 +70,12 @@ manage = async function () {
     alert(d.questions.length + ' soru indirildi. Toplam eksik: ' + d.kalan);
   }, 'o');
 };
+
+// Yönetici önizlemesi: çözüm açıklaması da görünür
+preview = async function (t) {
+  const r = await q(db.rpc('admin_preview', { p_test: t.id }));
+  show('<b>' + esc(t.title) + '</b><p>Yönetici önizlemesi. Öğrenci cevap anahtarını görmez.</p>' + r.map((x, i) => '<div class=c>' + (x.img ? '<img style=max-width:100% src="' + esc(x.img) + '">' : '') +
+    '<p>' + (i + 1) + '. ' + esc(x.question_text) + '\nA) ' + esc(x.a) + '\nB) ' + esc(x.b) + '\nC) ' + esc(x.c) + '\nD) ' + esc(x.d) + '\nAnahtar: ' + esc(x.correct) + '</p><p>💡 ' + esc(x.explanation || 'Açıklama yok') + '</p></div>').join(''));
+  if (t.status != 'published') btn('Onayla ve yayınla', async () => { await q(db.rpc('admin_publish', { p_test: t.id })); manage(); });
+  btn('Geri', manage, 'o');
+};
