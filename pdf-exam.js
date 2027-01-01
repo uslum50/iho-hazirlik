@@ -11,13 +11,14 @@ let pdfjsReady;
 function loadPdfJs() {
   if (pdfjsReady) return pdfjsReady;
   pdfjsReady = new Promise((res, rej) => {
+    if (window.pdfjsLib) return res(window.pdfjsLib);
     const s = document.createElement('script');
     s.src = PDFJS_CDN + 'pdf.min.js';
     s.onload = () => {
       pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_CDN + 'pdf.worker.min.js';
       res(pdfjsLib);
     };
-    s.onerror = rej;
+    s.onerror = () => rej(new Error('PDF.js kütüphanesi yüklenemedi (internet bağlantısını kontrol edin).'));
     document.head.append(s);
   });
   return pdfjsReady;
@@ -91,7 +92,11 @@ async function openPdfAdmin() {
   $('pkf').onchange = async e => {
     if (!e.target.files[0]) return;
     $('pkinfo').textContent = 'Cevap anahtarı PDF okunuyor...';
-    keys = await parseAnswerPdf(e.target.files[0], parseInt($('pc').value || 100, 10));
+    try {
+      keys = await parseAnswerPdf(e.target.files[0], parseInt($('pc').value || 100, 10));
+    } catch (err) {
+      alert('Cevap PDF okunamadı: ' + err.message);
+    }
     drawGrid();
   };
   $('pktxt').oninput = e => {
@@ -139,49 +144,38 @@ async function openPdfExamList() {
 
 // BÖLÜNMÜŞ EKRAN: Üstte PDF, Altta Ders Sekmeli Bağımsız Optik Form
 async function startPdfExam(exam) {
-  const lib = await loadPdfJs();
   const ans = {};
-  const isFiveSec = exam.question_count === 100;
-  let activeSec = 0, scale = 1.1, pdfDoc = null, finished = false, evalResult = null, splitBigPdf = false;
+  const qCount = Number(exam.question_count) || 100;
+  const isFiveSec = qCount === 100;
+  let activeSec = 0, scale = 1.0, pdfDoc = null, finished = false, evalResult = null, splitBigPdf = false, renderToken = 0;
   const end = exam.duration_minutes ? Date.now() + exam.duration_minutes * 60000 : 0;
+
+  const oldOv = document.getElementById('pdf-ov');
+  if (oldOv) oldOv.remove();
 
   const ov = document.createElement('div');
   ov.id = 'pdf-ov';
-  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#e5ecea;display:flex;flex-direction:column;font-family:system-ui,sans-serif';
+  ov.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;height:100dvh;z-index:9999;background:#e5ecea;display:flex;flex-direction:column;font-family:system-ui,sans-serif';
   ov.innerHTML = `
     <div style="display:flex;align-items:center;gap:6px;padding:6px 10px;background:#0b6b5c;color:#fff;font-size:14px;flex-shrink:0">
       <b style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(exam.title)}</b>
-      <button id=zm- style="width:auto;padding:4px 10px;margin:0;background:rgba(255,255,255,.2);border:0">−</button>
-      <button id=zm+ style="width:auto;padding:4px 10px;margin:0;background:rgba(255,255,255,.2);border:0">+</button>
-      <button id=px style="width:auto;padding:4px 10px;margin:0;background:#b91c1c;border:0">Çık</button>
+      <button id=zm- style="width:auto;padding:4px 10px;margin:0;background:rgba(255,255,255,.2);border:0;color:#fff">−</button>
+      <button id=zm+ style="width:auto;padding:4px 10px;margin:0;background:rgba(255,255,255,.2);border:0;color:#fff">+</button>
+      <button id=px style="width:auto;padding:4px 10px;margin:0;background:#b91c1c;border:0;color:#fff">Çık</button>
     </div>
-    <div id=pdf-pane style="flex:6;overflow:auto;-webkit-overflow-scrolling:touch;background:#525659;padding:8px;text-align:center">
-      <div style="color:#fff;padding:24px">PDF yükleniyor...</div>
+    <div id=pdf-pane style="flex:6;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;background:#525659;padding:8px;text-align:center">
+      <div id=pdf-status style="color:#fff;padding:24px;font-size:14px">PDF indiriliyor...</div>
     </div>
     <div id=mid-bar style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;background:#fff;border-top:2px solid #0b6b5c;border-bottom:1px solid #cbd5e1;font-size:13px;flex-shrink:0">
       <span id=ptm style="font-weight:700;color:#0b6b5c"></span>
-      <span id=pcnt>0 / ${exam.question_count}</span>
+      <span id=pcnt>0 / ${qCount}</span>
       <button id=psplit style="width:auto;padding:4px 8px;margin:0;font-size:12px;background:#e2e8f0;color:#1e293b;border:0">⇅ Boyut</button>
       <button id=pfin style="width:auto;padding:5px 12px;margin:0;font-size:13px">Bitir</button>
     </div>
     <div id=sec-tabs style="display:${isFiveSec?'flex':'none'};gap:4px;padding:5px 8px;background:#f8fafc;border-bottom:1px solid #e2e8f0;flex-shrink:0"></div>
-    <div id=opt-pane style="flex:4;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#fff;padding:8px 10px 24px"></div>
+    <div id=opt-pane style="flex:4;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#fff;padding:8px 10px 24px"></div>
   `;
   document.body.append(ov);
-
-  const renderPdf = async () => {
-    const pane = ov.querySelector('#pdf-pane');
-    pane.innerHTML = '';
-    for (let p = 1; p <= pdfDoc.numPages; p++) {
-      const page = await pdfDoc.getPage(p);
-      const vp = page.getViewport({ scale });
-      const c = document.createElement('canvas');
-      c.width = vp.width; c.height = vp.height;
-      c.style.cssText = 'display:block;margin:0 auto 10px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35)';
-      pane.append(c);
-      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-    }
-  };
 
   const drawTabs = () => {
     if (!isFiveSec) return;
@@ -202,7 +196,7 @@ async function startPdfExam(exam) {
     const pane = ov.querySelector('#opt-pane');
     const scrollPos = resetScroll ? 0 : pane.scrollTop;
     const from = isFiveSec ? PDF_SECTIONS[activeSec].from : 1;
-    const to = isFiveSec ? PDF_SECTIONS[activeSec].to : exam.question_count;
+    const to = isFiveSec ? PDF_SECTIONS[activeSec].to : qCount;
     let h = '';
 
     if (evalResult) {
@@ -249,15 +243,32 @@ async function startPdfExam(exam) {
       pane.querySelectorAll('button[data-q]').forEach(b => b.onclick = () => {
         const qn = b.dataset.q, L = b.dataset.l;
         if (ans[qn] === L) delete ans[qn]; else ans[qn] = L;
-        ov.querySelector('#pcnt').textContent = `${Object.keys(ans).length} / ${exam.question_count}`;
+        ov.querySelector('#pcnt').textContent = `${Object.keys(ans).length} / ${qCount}`;
         drawTabs(); drawOptik(false);
       });
     }
   };
 
+  const renderPdf = async () => {
+    if (!pdfDoc) return;
+    const myToken = ++renderToken;
+    const pane = ov.querySelector('#pdf-pane');
+    pane.innerHTML = '';
+    for (let p = 1; p <= pdfDoc.numPages; p++) {
+      if (myToken !== renderToken) return;
+      const page = await pdfDoc.getPage(p);
+      const vp = page.getViewport({ scale });
+      const c = document.createElement('canvas');
+      c.width = vp.width; c.height = vp.height;
+      c.style.cssText = 'display:block;max-width:none;margin:0 auto 10px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35)';
+      pane.append(c);
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    }
+  };
+
   const finish = async () => {
     if (finished) return;
-    const empty = exam.question_count - Object.keys(ans).length;
+    const empty = qCount - Object.keys(ans).length;
     if (!confirm(`${empty} boş soru var. Optik formu değerlendirilsin mi?`)) return;
     finished = true; clearInterval(tm);
     evalResult = await q(db.rpc('submit_pdf_exam', { p_student: kid.id, p_exam: exam.id, p_answers: ans }));
@@ -265,8 +276,8 @@ async function startPdfExam(exam) {
     drawOptik(true);
   };
 
-  ov.querySelector('#zm+').onclick = () => { scale = Math.min(2.4, scale + 0.2); if (pdfDoc) renderPdf(); };
-  ov.querySelector('#zm-').onclick = () => { scale = Math.max(0.6, scale - 0.2); if (pdfDoc) renderPdf(); };
+  ov.querySelector('#zm+').onclick = () => { scale = Math.min(2.2, scale + 0.2); renderPdf(); };
+  ov.querySelector('#zm-').onclick = () => { scale = Math.max(0.5, scale - 0.2); renderPdf(); };
   ov.querySelector('#psplit').onclick = () => {
     splitBigPdf = !splitBigPdf;
     ov.querySelector('#pdf-pane').style.flex = splitBigPdf ? '7.5' : '6';
@@ -275,7 +286,7 @@ async function startPdfExam(exam) {
   ov.querySelector('#pfin').onclick = finish;
   ov.querySelector('#px').onclick = () => {
     if (!finished && !confirm('Sınavdan çıkılsın mı?')) return;
-    clearInterval(tm); ov.remove(); openPdfExamList();
+    renderToken++; clearInterval(tm); ov.remove(); openPdfExamList();
   };
 
   let tm;
@@ -288,7 +299,20 @@ async function startPdfExam(exam) {
     tm = setInterval(tick, 1000); tick();
   }
 
-  drawTabs(); drawOptik(true);
-  pdfDoc = await lib.getDocument(exam.pdf_url).promise;
-  renderPdf();
+  // Önce optiği hemen çiz
+  drawTabs();
+  drawOptik(true);
+
+  // Sonra PDF'i güvenli şekilde indirip çiz
+  try {
+    const lib = await loadPdfJs();
+    const resp = await fetch(exam.pdf_url);
+    if (!resp.ok) throw new Error('PDF dosyasına erişilemedi (HTTP ' + resp.status + ')');
+    const buf = await resp.arrayBuffer();
+    pdfDoc = await lib.getDocument({ data: buf }).promise;
+    renderPdf();
+  } catch (err) {
+    const st = ov.querySelector('#pdf-status');
+    if (st) st.innerHTML = '❌ PDF açılamadı:<br>' + esc(err.message || String(err));
+  }
 }
