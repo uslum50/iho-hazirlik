@@ -18,13 +18,12 @@ function loadPdfJs() {
       pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_CDN + 'pdf.worker.min.js';
       res(pdfjsLib);
     };
-    s.onerror = () => rej(new Error('PDF.js kütüphanesi yüklenemedi (internet bağlantısını kontrol edin).'));
+    s.onerror = () => rej(new Error('PDF.js kütüphanesi yüklenemedi.'));
     document.head.append(s);
   });
   return pdfjsReady;
 }
 
-// 5 sütunlu (her ders 1-20) veya düz (1-100) Cevap Anahtarı PDF okuyucu
 async function parseAnswerPdf(file, maxQ) {
   const lib = await loadPdfJs();
   const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
@@ -53,7 +52,6 @@ async function parseAnswerPdf(file, maxQ) {
   return keys;
 }
 
-// YÖNETİCİ PANELİ: Gerçek PDF Sınav Yükleme
 async function openPdfAdmin() {
   let keys = {};
   show(`<b>📄 Gerçek PDF Sınav Yükle</b>
@@ -128,7 +126,6 @@ async function openPdfAdmin() {
   btn('Geri', manage, 'o');
 }
 
-// ÖĞRENCİ EKRANI: PDF Sınavlar Listesi
 async function openPdfExamList() {
   const exams = await q(db.from('pdf_exams').select('*').eq('status', 'published').order('created_at', { ascending: false }));
   const atts = await q(db.from('pdf_attempts').select('*').eq('student_id', kid.id).order('submitted_at'));
@@ -142,7 +139,6 @@ async function openPdfExamList() {
   btn('Geri', () => { folder = 'mock'; tests(); }, 'o');
 }
 
-// BÖLÜNMÜŞ EKRAN: Üstte PDF, Altta Ders Sekmeli Bağımsız Optik Form
 async function startPdfExam(exam) {
   const ans = {};
   const qCount = Number(exam.question_count) || 100;
@@ -159,8 +155,8 @@ async function startPdfExam(exam) {
   ov.innerHTML = `
     <div style="display:flex;align-items:center;gap:6px;padding:6px 10px;background:#0b6b5c;color:#fff;font-size:14px;flex-shrink:0">
       <b style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(exam.title)}</b>
-      <button id=zm- style="width:auto;padding:4px 10px;margin:0;background:rgba(255,255,255,.2);border:0;color:#fff">−</button>
-      <button id=zm+ style="width:auto;padding:4px 10px;margin:0;background:rgba(255,255,255,.2);border:0;color:#fff">+</button>
+      <button id=zmout style="width:auto;padding:4px 10px;margin:0;background:rgba(255,255,255,.2);border:0;color:#fff">−</button>
+      <button id=zmin style="width:auto;padding:4px 10px;margin:0;background:rgba(255,255,255,.2);border:0;color:#fff">+</button>
       <button id=px style="width:auto;padding:4px 10px;margin:0;background:#b91c1c;border:0;color:#fff">Çık</button>
     </div>
     <div id=pdf-pane style="flex:6;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;background:#525659;padding:8px;text-align:center">
@@ -276,8 +272,8 @@ async function startPdfExam(exam) {
     drawOptik(true);
   };
 
-  ov.querySelector('#zm+').onclick = () => { scale = Math.min(2.2, scale + 0.2); renderPdf(); };
-  ov.querySelector('#zm-').onclick = () => { scale = Math.max(0.5, scale - 0.2); renderPdf(); };
+  ov.querySelector('#zmin').onclick = () => { scale = Math.min(2.2, scale + 0.2); renderPdf(); };
+  ov.querySelector('#zmout').onclick = () => { scale = Math.max(0.5, scale - 0.2); renderPdf(); };
   ov.querySelector('#psplit').onclick = () => {
     splitBigPdf = !splitBigPdf;
     ov.querySelector('#pdf-pane').style.flex = splitBigPdf ? '7.5' : '6';
@@ -299,11 +295,9 @@ async function startPdfExam(exam) {
     tm = setInterval(tick, 1000); tick();
   }
 
-  // Önce optiği hemen çiz
   drawTabs();
   drawOptik(true);
 
-  // Sonra PDF'i güvenli şekilde indirip çiz
   try {
     const lib = await loadPdfJs();
     const resp = await fetch(exam.pdf_url);
