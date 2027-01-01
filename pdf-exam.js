@@ -245,22 +245,29 @@ async function startPdfExam(exam) {
     }
   };
 
-  const renderPdf = async () => {
+    const renderPdf = async () => {
     if (!pdfDoc) return;
     const myToken = ++renderToken;
     const pane = ov.querySelector('#pdf-pane');
     pane.innerHTML = '';
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     for (let p = 1; p <= pdfDoc.numPages; p++) {
       if (myToken !== renderToken) return;
       const page = await pdfDoc.getPage(p);
       const vp = page.getViewport({ scale });
       const c = document.createElement('canvas');
-      c.width = vp.width; c.height = vp.height;
-      c.style.cssText = 'display:block;max-width:none;margin:0 auto 10px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35)';
+      c.width = Math.floor(vp.width * dpr);
+      c.height = Math.floor(vp.height * dpr);
+      c.style.cssText = `display:block;width:${vp.width}px;height:${vp.height}px;max-width:none;margin:0 auto 10px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35)`;
       pane.append(c);
-      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      await page.render({
+        canvasContext: c.getContext('2d'),
+        viewport: vp,
+        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null
+      }).promise;
     }
   };
+
 
   const finish = async () => {
     if (finished) return;
