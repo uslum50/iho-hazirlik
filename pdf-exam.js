@@ -303,20 +303,34 @@ async function startPdfExam(exam, hasAttempt) {
       <div style="max-width:420px;margin:18px auto;background:#fff;border-radius:16px;padding:18px;text-align:left;color:#1e293b;box-shadow:0 4px 16px rgba(0,0,0,.25)">
         <div style="font-weight:800;font-size:15px;margin-bottom:8px">📄 Sınav Kitapçığı (Resmî Kaynak)</div>
         <p style="font-size:13.5px;color:#475569;margin:0 0 12px;line-height:1.45">
-          Kitapçığı okulun resmî sitesinden açıp indirebilir, ardından aşağıdan seçerek bu ekranda optik formla birlikte çözebilirsin.
+          Kitapçığı okulun resmî sitesinden indirip aşağıdan seçerek bu ekranda optik formla birlikte çözebilirsin.
         </p>
-        <a href="${esc(exam.pdf_url)}" target="_blank" rel="noopener"
-           style="display:block;text-align:center;text-decoration:none;background:#0b6b5c;color:#fff;font-weight:700;padding:11px 14px;border-radius:12px;margin-bottom:10px;font-size:14px">
+        <a href="${esc(exam.pdf_url)}" target="_blank" rel="noopener" download
+           style="display:block;text-align:center;text-decoration:none;background:#0b6b5c;color:#fff;font-weight:700;padding:11px 14px;border-radius:12px;margin-bottom:8px;font-size:14px">
           🔗 1. Okul Sitesinden Kitapçığı Aç / İndir
         </a>
+        <button type="button" id="copy-pdf-url"
+           style="display:block;width:100%;text-align:center;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;font-weight:700;padding:9px 14px;border-radius:12px;margin:0 0 10px;font-size:13px;box-shadow:none">
+          📋 Kitapçık Linkini Kopyala
+        </button>
         <label style="display:block;text-align:center;background:#eff6ff;color:#1d4ed8;border:1.5px dashed #93c5fd;font-weight:700;padding:11px 14px;border-radius:12px;cursor:pointer;font-size:14px">
           📂 2. İndirdiğin PDF'i Bu Ekrana Yükle
           <input id="local-pdf-in" type="file" accept=".pdf" style="display:none">
         </label>
-        <div id="local-pdf-msg" style="font-size:12px;color:#64748b;margin-top:10px;text-align:center">
-          İstersen PDF'i yeni sekmeden veya kağıttan okuyup doğrudan alttaki optik formu kullanabilirsin.
+        <div id="local-pdf-msg" style="font-size:12px;color:#64748b;margin-top:10px;line-height:1.45">
+          💡 <b>İpucu:</b> PDF açıldığında indirme butonu görünmüyorsa ekranın ortasına bir kez dokunup sağ üstteki <b>⋮ → İndir</b> seçeneğini kullanabilir, ya da linki kopyalayıp Chrome'a yapıştırabilirsin.
         </div>
       </div>`;
+    const cpBtn = pane.querySelector('#copy-pdf-url');
+    cpBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(exam.pdf_url || '');
+        cpBtn.textContent = '✅ Link Kopyalandı (Chrome’a yapıştırabilirsin)';
+      } catch (e) {
+        prompt('Linki kopyalamak için seçin:', exam.pdf_url || '');
+      }
+      setTimeout(() => { cpBtn.textContent = '📋 Kitapçık Linkini Kopyala'; }, 2500);
+    };
     pane.querySelector('#local-pdf-in').onchange = async e => {
       const f = e.target.files[0];
       if (!f) return;
