@@ -54,14 +54,19 @@ async function parseAnswerPdf(file, maxQ) {
 
 async function openPdfAdmin() {
   let keys = {};
-  show(`<b>📄 Gerçek PDF Sınav Yükle</b>
+  show(`<b>📄 Gerçek PDF Sınav Ekle</b>
   <div class=c>
-    <input id=pt placeholder="Sınav adı (örn: Tevfik İleri 4'ten 5'e Giriş Sınavı)">
+    <input id=pt placeholder="Sınav adı (örn: Tevfik İleri 2024 Giriş Sınavı)">
     <div style="display:flex;gap:8px">
       <input id=pc type=number value=100 placeholder="Soru sayısı">
       <input id=pd type=number value=120 placeholder="Süre (dk)">
     </div>
-    <p><small>1) Soru Kitapçığı (PDF):</small><input id=pf type=file accept=.pdf></p>
+    <p><small>1) Soru Kitapçığı — <b>İkisinden birini doldurun:</b></small></p>
+    <p style="margin-top:4px"><small>A) Okul Resmî Sınav Linki (URL):</small>
+      <input id=purl type=url placeholder="https://...meb.k12.tr/...pdf"></p>
+    <p style="margin-top:4px"><small>B) veya Doğrudan PDF Yükle (Özgün Deneme):</small>
+      <input id=pf type=file accept=.pdf></p>
+    <hr style="border:0;border-top:1px solid #e2e8f0;margin:10px 0">
     <p><small>2) Cevap Anahtarı (PDF - otomatik okur):</small><input id=pkf type=file accept=.pdf></p>
     <p><small>veya hızlı yapıştır (100 harf):</small><input id=pktxt placeholder="ACBAAD..."></p>
     <div id=pkinfo style="font-size:14px;color:#0b6b5c;font-weight:600"></div>
@@ -106,21 +111,30 @@ async function openPdfAdmin() {
   drawGrid();
 
   btn('Sınavı Kaydet ve Yayınla', async () => {
-    const title = $('pt').value.trim(), file = $('pf').files[0];
+    const title = $('pt').value.trim();
+    const url = $('purl').value.trim();
+    const file = $('pf').files[0];
     const cnt = parseInt($('pc').value || 100, 10), dur = parseInt($('pd').value || 120, 10);
-    if (!title || !file) return alert('Sınav adı ve soru PDF seçin.');
+
+    if (!title) return alert('Sınav adını girin.');
+    if (!file && !url) return alert('Okul sınav linki girin veya bir PDF dosyası seçin.');
+    if (!file && !/^https?:\/\//i.test(url)) return alert('Link https:// veya http:// ile başlamalı.');
     if (Object.keys(keys).filter(k => keys[k]).length < cnt)
       if (!confirm('Bazı soruların cevap anahtarı boş. Yine de kaydedilsin mi?')) return;
 
-    const path = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-    const up = await db.storage.from('exam-pdfs').upload(path, file);
-    if (up.error) return alert('PDF yüklenemedi: ' + up.error.message);
-    const { data: { publicUrl } } = db.storage.from('exam-pdfs').getPublicUrl(path);
+    let finalUrl = url;
+    if (file) {
+      const path = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const up = await db.storage.from('exam-pdfs').upload(path, file);
+      if (up.error) return alert('PDF yüklenemedi: ' + up.error.message);
+      const { data: { publicUrl } } = db.storage.from('exam-pdfs').getPublicUrl(path);
+      finalUrl = publicUrl;
+    }
 
     await q(db.rpc('admin_save_pdf_exam', {
-      p_title: title, p_pdf_url: publicUrl, p_count: cnt, p_duration: dur, p_keys: keys
+      p_title: title, p_pdf_url: finalUrl, p_count: cnt, p_duration: dur, p_keys: keys
     }));
-    alert('PDF sınavı kaydedildi!');
+    alert('Sınav kaydedildi!');
     manage();
   });
   btn('Geri', manage, 'o');
@@ -130,7 +144,7 @@ async function openPdfExamList() {
   const exams = await q(db.from('pdf_exams').select('*').eq('status', 'published').order('created_at', { ascending: false }));
   const atts = await q(db.from('pdf_attempts').select('*').eq('student_id', kid.id).order('submitted_at'));
   const done = {}; atts.forEach(a => done[a.exam_id] = a);
-  show('<b>📄 Gerçek Sınavlar (PDF + Optik)</b>' + (exams.length ? '' : '<p>Henüz PDF sınav eklenmedi.</p>'));
+  show('<b>📄 Gerçek Sınavlar (PDF + Optik)</b>' + (exams.length ? '' : '<p>Henüz sınav eklenmedi.</p>'));
   exams.forEach(ex => {
     const a = done[ex.id];
     btn((a ? '✅ ' : '📄 ') + ex.title + (a ? ` (${a.correct_count}D ${a.wrong_count}Y ${a.blank_count}B)` : ` (${ex.question_count} soru)`),
@@ -159,7 +173,7 @@ async function startPdfExam(exam, hasAttempt) {
       <button id=px style="width:auto;padding:4px 10px;margin:0;background:#b91c1c;border:0;color:#fff">Çık</button>
     </div>
     <div id=pdf-pane style="flex:6;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;background:#525659;padding:8px;text-align:center">
-      <div id=pdf-status style="color:#fff;padding:24px;font-size:14px">PDF indiriliyor...</div>
+      <div id=pdf-status style="color:#fff;padding:24px;font-size:14px">Hazırlanıyor...</div>
     </div>
     <div id=mid-bar style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;background:#fff;border-top:2px solid #0b6b5c;border-bottom:1px solid #cbd5e1;font-size:13px;flex-shrink:0">
       <span id=ptm style="font-weight:700;color:#0b6b5c"></span>
@@ -235,7 +249,10 @@ async function startPdfExam(exam, hasAttempt) {
         ${['A','B','C','D'].map(L => {
           let bg = '#fff', col = '#1e293b', brd = '#cbd5e1';
           if (evalResult) {
-            if (L === key) { bg = '#16a34a'; col = '#fff'; brd = '#16a34a'; }
+            if (L === key) {
+              if (!sel) { bg = '#1e293b'; col = '#fff'; brd = '#0f172a'; }
+              else { bg = '#16a34a'; col = '#fff'; brd = '#16a34a'; }
+            }
             else if (L === sel && sel !== key) { bg = '#dc2626'; col = '#fff'; brd = '#dc2626'; }
           } else if (sel === L) {
             bg = '#0b6b5c'; col = '#fff'; brd = '#0b6b5c';
@@ -278,6 +295,42 @@ async function startPdfExam(exam, hasAttempt) {
         transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null
       }).promise;
     }
+  };
+
+  const showSchoolLinkBox = () => {
+    const pane = ov.querySelector('#pdf-pane');
+    pane.innerHTML = `
+      <div style="max-width:420px;margin:18px auto;background:#fff;border-radius:16px;padding:18px;text-align:left;color:#1e293b;box-shadow:0 4px 16px rgba(0,0,0,.25)">
+        <div style="font-weight:800;font-size:15px;margin-bottom:8px">📄 Sınav Kitapçığı (Resmî Kaynak)</div>
+        <p style="font-size:13.5px;color:#475569;margin:0 0 12px;line-height:1.45">
+          Kitapçığı okulun resmî sitesinden açıp indirebilir, ardından aşağıdan seçerek bu ekranda optik formla birlikte çözebilirsin.
+        </p>
+        <a href="${esc(exam.pdf_url)}" target="_blank" rel="noopener"
+           style="display:block;text-align:center;text-decoration:none;background:#0b6b5c;color:#fff;font-weight:700;padding:11px 14px;border-radius:12px;margin-bottom:10px;font-size:14px">
+          🔗 1. Okul Sitesinden Kitapçığı Aç / İndir
+        </a>
+        <label style="display:block;text-align:center;background:#eff6ff;color:#1d4ed8;border:1.5px dashed #93c5fd;font-weight:700;padding:11px 14px;border-radius:12px;cursor:pointer;font-size:14px">
+          📂 2. İndirdiğin PDF'i Bu Ekrana Yükle
+          <input id="local-pdf-in" type="file" accept=".pdf" style="display:none">
+        </label>
+        <div id="local-pdf-msg" style="font-size:12px;color:#64748b;margin-top:10px;text-align:center">
+          İstersen PDF'i yeni sekmeden veya kağıttan okuyup doğrudan alttaki optik formu kullanabilirsin.
+        </div>
+      </div>`;
+    pane.querySelector('#local-pdf-in').onchange = async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const msg = pane.querySelector('#local-pdf-msg');
+      if (msg) msg.textContent = 'PDF açılıyor...';
+      try {
+        const lib = await loadPdfJs();
+        const buf = await f.arrayBuffer();
+        pdfDoc = await lib.getDocument({ data: buf }).promise;
+        renderPdf();
+      } catch (err) {
+        if (msg) msg.textContent = '❌ PDF açılamadı: ' + (err.message || err);
+      }
+    };
   };
 
   const setReviewMode = () => {
@@ -324,7 +377,6 @@ async function startPdfExam(exam, hasAttempt) {
     renderToken++; clearInterval(tm); ov.remove(); openPdfExamList();
   };
 
-  // Daha önce çözüldüyse son sonucu getir ve inceleme modunda aç
   if (hasAttempt) {
     try {
       const rev = await q(db.rpc('get_pdf_exam_review', { p_student: kid.id, p_exam: exam.id }));
@@ -340,15 +392,19 @@ async function startPdfExam(exam, hasAttempt) {
   drawTabs();
   drawOptik(true);
 
-  try {
-    const lib = await loadPdfJs();
-    const resp = await fetch(exam.pdf_url);
-    if (!resp.ok) throw new Error('PDF dosyasına erişilemedi (HTTP ' + resp.status + ')');
-    const buf = await resp.arrayBuffer();
-    pdfDoc = await lib.getDocument({ data: buf }).promise;
-    renderPdf();
-  } catch (err) {
-    const st = ov.querySelector('#pdf-status');
-    if (st) st.innerHTML = '❌ PDF açılamadı:<br>' + esc(err.message || String(err));
+  const isSupabaseFile = /supabase\.co\/storage/i.test(exam.pdf_url || '');
+  if (!isSupabaseFile) {
+    showSchoolLinkBox();
+  } else {
+    try {
+      const lib = await loadPdfJs();
+      const resp = await fetch(exam.pdf_url);
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const buf = await resp.arrayBuffer();
+      pdfDoc = await lib.getDocument({ data: buf }).promise;
+      renderPdf();
+    } catch (err) {
+      showSchoolLinkBox();
+    }
   }
 }
