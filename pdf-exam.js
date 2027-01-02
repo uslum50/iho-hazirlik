@@ -274,12 +274,16 @@ async function startPdfExam(exam, hasAttempt) {
     }
   };
 
-  const renderPdf = async () => {
+  const renderPdf = async (keepPos) => {
     if (!pdfDoc) return;
     const myToken = ++renderToken;
     const pane = ov.querySelector('#pdf-pane');
-    pane.innerHTML = '';
+    const ratioY = keepPos && pane.scrollHeight > 0 ? pane.scrollTop / pane.scrollHeight : 0;
+    const ratioX = keepPos && pane.scrollWidth > 0 ? pane.scrollLeft / pane.scrollWidth : 0;
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+    const items = [];
+    const frag = document.createDocumentFragment();
     for (let p = 1; p <= pdfDoc.numPages; p++) {
       if (myToken !== renderToken) return;
       const page = await pdfDoc.getPage(p);
@@ -288,7 +292,19 @@ async function startPdfExam(exam, hasAttempt) {
       c.width = Math.floor(vp.width * dpr);
       c.height = Math.floor(vp.height * dpr);
       c.style.cssText = `display:block;width:${vp.width}px;height:${vp.height}px;max-width:none;margin:0 auto 10px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35)`;
-      pane.append(c);
+      frag.append(c);
+      items.push({ page, vp, c });
+    }
+    if (myToken !== renderToken) return;
+    pane.innerHTML = '';
+    pane.append(frag);
+    if (keepPos) {
+      pane.scrollTop = Math.round(ratioY * pane.scrollHeight);
+      pane.scrollLeft = Math.round(ratioX * pane.scrollWidth);
+    }
+
+    for (const { page, vp, c } of items) {
+      if (myToken !== renderToken) return;
       await page.render({
         canvasContext: c.getContext('2d'),
         viewport: vp,
@@ -340,7 +356,7 @@ async function startPdfExam(exam, hasAttempt) {
         const lib = await loadPdfJs();
         const buf = await f.arrayBuffer();
         pdfDoc = await lib.getDocument({ data: buf }).promise;
-        renderPdf();
+        renderPdf(false);
       } catch (err) {
         if (msg) msg.textContent = '❌ PDF açılamadı: ' + (err.message || err);
       }
@@ -366,8 +382,8 @@ async function startPdfExam(exam, hasAttempt) {
     drawOptik(true);
   };
 
-  ov.querySelector('#zmin').onclick = () => { scale = Math.min(2.2, scale + 0.2); renderPdf(); };
-  ov.querySelector('#zmout').onclick = () => { scale = Math.max(0.5, scale - 0.2); renderPdf(); };
+  ov.querySelector('#zmin').onclick = () => { scale = Math.min(2.2, scale + 0.2); renderPdf(true); };
+  ov.querySelector('#zmout').onclick = () => { scale = Math.max(0.5, scale - 0.2); renderPdf(true); };
   ov.querySelector('#psplit').onclick = () => {
     splitBigPdf = !splitBigPdf;
     ov.querySelector('#pdf-pane').style.flex = splitBigPdf ? '7.5' : '6';
@@ -416,7 +432,7 @@ async function startPdfExam(exam, hasAttempt) {
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const buf = await resp.arrayBuffer();
       pdfDoc = await lib.getDocument({ data: buf }).promise;
-      renderPdf();
+      renderPdf(false);
     } catch (err) {
       showSchoolLinkBox();
     }
